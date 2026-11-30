@@ -1,0 +1,4 @@
+# Executável e links criados pelo Makefile.
+/img
+/img_lossless_enc
+/img_lossless_dec

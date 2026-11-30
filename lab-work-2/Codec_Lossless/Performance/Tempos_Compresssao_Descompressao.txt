@@ -1,0 +1,29 @@
+COMPRESSÃO
+tempo PGM:
+tempo PPM: 
+tempo RAW8: 
+tempo RAW16: 
+
+Tempo Total: 
+
+DESCOMPRESSÃO
+tempo PGM: 
+tempo PPM: 
+tempo RAW8: 
+tempo RAW16: 
+
+Tempo Total: 
+
+----------------
+
+Taxas de redução
+média PGM: 
+média PPM: 
+média RAW8: 
+média RAW16: 
+
+Taxa de redução média total:
+
+
+Por atualizar
+
