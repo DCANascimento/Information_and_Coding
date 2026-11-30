@@ -1,0 +1,164 @@
+\chapter{Part II - Lossless Image Codec}
+
+Moving to the codecs, the \textbf{\textit{Lossless Image Codec}} is a program that takes an image file and compresses it, to as small of a size as possible, while making all the information in the original recoverable through decompression.
+
+\vspace{10pt}
+\section{State-of-the-Art Evaluation}
+
+We first decided to make a general evaluation of other lossless image codecs, in order to better understand other implementation, and potentially figure out what we could learn from. After some research we ended up with the information displayed in Table \ref{tab:lossless-codecs}.
+
+
+\begin{table}[htbp]
+    \centering
+    \caption{Lossless image codec comparison}
+    \label{tab:lossless-codecs}
+
+    \renewcommand{\arraystretch}{1.3}
+    \setlength{\tabcolsep}{6pt}
+
+    \begin{tabularx}{\textwidth}{
+        @{}
+        >{\raggedright\arraybackslash}p{0.17\textwidth}
+        >{\raggedright\arraybackslash}X
+        >{\raggedright\arraybackslash}X
+        @{}
+    }
+        \toprule
+        \textbf{Codec / Compressor} & \textbf{Pros} & \textbf{Cons} \\
+        \midrule
+
+        \textbf{Codec 1}
+        &
+        \begin{itemize}[leftmargin=*, nosep]
+            \item Pro
+        \end{itemize}
+        &
+        \begin{itemize}[leftmargin=*, nosep]
+            \item Con
+        \end{itemize}
+        \\
+
+        \addlinespace
+        \midrule
+
+        \textbf{Codec 2}
+        &
+        \begin{itemize}[leftmargin=*, nosep]
+            \item Pro 2
+        \end{itemize}
+        &
+        \begin{itemize}[leftmargin=*, nosep]
+            \item Con 2
+        \end{itemize}
+        \\
+
+
+        \bottomrule
+    \end{tabularx}
+
+    \vspace{2mm}
+    \small
+\end{table}
+
+\vspace{10pt}
+\section{Our Implementation}
+
+This part of the work was split into a few submodules:
+
+\begin{itemize}
+    \item \textbf{file.cpp} File description
+
+\end{itemize}
+
+\paragraph{Compression pipeline (placeholder):}
+\[
+\begin{aligned}
+&\texttt{main.cpp} \; (\texttt{runApplication()} \to \texttt{compressFile()})\\
+&\to \texttt{wav.cpp} \; (\texttt{loadWavInfo()}: \text{samples, metadata, } \texttt{WavLayout})\\
+&\to \texttt{block\_codec.cpp} \; (\texttt{encodeBlockPayload()}: \text{block partitioning and encoding selection})\\
+&\quad \begin{cases}
+\texttt{makeResidualValues()}: \text{channel modes, first-/second-order prediction, ZigZag}\\
+\texttt{chooseRiceK()} \to \texttt{riceEncode()} \to \texttt{BitWriter}\\
+\text{Raw PCM per block, if Rice does not reduce the size}
+\end{cases}\\
+&\to \texttt{format.cpp} \; (\texttt{writeCompressedFile()})
+\end{aligned}
+\]
+
+\paragraph{Decompression pipeline (placeholder):}
+\[
+\begin{aligned}
+&\texttt{main.cpp} \; (\texttt{decompressFile()})\\
+&\to \texttt{format.cpp} \; (\texttt{readCompressedFile()}: \text{header validation and prefix, suffix, and payload extraction})\\
+&\to \texttt{block\_codec.cpp} \; (\texttt{decodeBlockPayload()}: \text{record parsing and block decoding})\\
+&\quad \begin{cases}
+\text{Rice block: } \texttt{riceDecode()} \text{ using } \texttt{BitReader}\\
+\quad \to \texttt{zigzagDecode()} \to \text{inverse prediction and, if needed, mid/side decoding}\\
+\text{Raw PCM block: direct sample reconstruction}
+\end{cases}\\
+&\to \texttt{wav.cpp} \; (\texttt{saveWavPreservingLayout()})
+\end{aligned}
+\]
+
+\begin{figure}[H]
+\centering
+  \includegraphics[width=1.0\linewidth, height=14cm, keepaspectratio]{lossless_diagram.png}
+  \caption{Diagram of the Encoding/Decoding Pipeline of the lossless codec}
+  \label{fig:lossless_diagram}
+\end{figure}
+
+
+\vspace{10pt}
+\section{Model Comparison}
+
+To compare our codec with state-of-the-art codecs, all of them were evaluated on the \texttt{_________} folder provided by the teachers. It contains 20 WAV files
+
+We have chosen the following configurations for each model:
+
+\begin{itemize}
+
+    \item \textbf{Model:} Configuration
+
+\end{itemize}
+
+\begin{table}[htbp]
+    \centering
+    \caption{Comparison of lossless audio compression models}
+    \label{tab:codec_comparison}
+    \small
+    \begin{tabular}{lrrrrrrr}
+        \toprule
+        \textbf{Codec} &
+        \textbf{Total output} &
+        \textbf{Image} &
+        \textbf{Reduction} &
+        \textbf{Comp. (s; MB/s)} &
+        \textbf{Decomp. (s; MB/s)} &
+        \textbf{Memory peak} \\
+        \midrule
+        Model (palceholder values)
+        & 60 424 392 B
+        & 48,31\%
+        & 51,69\%
+        & 8,884; 14,08
+        & 5,112; 24,47
+        & 21,38 / 21,15 MiB \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+In the table \ref{tab:codec_comparison}, the memory peak collumns considers the peak during compression and during decompression (left and right, respectively). Our model seems to lag behind in compression efficiency and file size. It uses simpler techniques and experiences higher execution time and memory overhead due to exhaustive parameter searching kept entirely in RAM. However, it seems to outperform generic compressors in overall compressed size. It creates smaller files than Zstandard (which is faster but less efficient) and beats out LZMA in compression ratio while drastically beating LZMA's execution time and memory usage.
+
+\vspace{10pt}
+\section{Final Adjustments}
+
+Given our obtained results, we decided on some changes that could potentially improve our compression results:
+
+\begin{enumerate}
+
+    \item \textbf{Change (if necessary):} Change description
+
+
+\end{enumerate}
+
+\end{table}

@@ -1,0 +1,203 @@
+\chapter{Part III - Lossy Audio Codec}
+
+Lastly, for the third part, we implemented a \textbf{\textit{Lossy Image Codec}} which, unlike lossless, focuses on a higher compression rate by sacrificing a portion of the original information.
+
+\vspace{10pt}
+\section{State-of-the-Art Evaluation}
+
+Like how it was done for the lossless variant, before developing our lossy audio codec we began with an evaluation of other existing codecs. The results are displayed below, in Table \ref{tab:lossy-codecs}.
+
+
+\begin{table}[htbp]
+    \centering
+    \caption{Lossy image codec comparison (based on raw mathematical SNR, bitrate, and resource benchmarks)}
+    \label{tab:lossy-codecs}
+
+    \renewcommand{\arraystretch}{1.3}
+    \setlength{\tabcolsep}{6pt}
+
+    \begin{tabularx}{\textwidth}{
+        @{}
+        >{\raggedright\arraybackslash}p{0.17\textwidth}
+        >{\raggedright\arraybackslash}X
+        >{\raggedright\arraybackslash}X
+        @{}
+    }
+        \toprule
+        \textbf{Codecs} & \textbf{Pros} & \textbf{Cons} \\
+        \midrule
+
+        \textbf{Codec 1}
+        &
+        \begin{itemize}[leftmargin=*, nosep]
+            \item Pro 1
+        \end{itemize}
+        &
+        \begin{itemize}[leftmargin=*, nosep]
+            \item Con 1
+        \end{itemize}
+        \\
+
+        \addlinespace
+        \midrule
+
+        \textbf{Codec 2}
+        &
+        \begin{itemize}[leftmargin=*, nosep]
+            \item Pro 2
+        \end{itemize}
+        &
+        \begin{itemize}[leftmargin=*, nosep]
+            \item Con 2
+        \end{itemize}
+        \\
+        
+        \bottomrule
+    \end{tabularx}
+
+    \vspace{2mm}
+    \small
+    \noindent
+\end{table}
+
+\vspace{10pt}
+\section{Our Implementation}
+
+Similarly to the previous codec, this one was split into:
+
+\begin{itemize}
+    \item \textbf{file.cpp} description
+\end{itemize}
+
+A model of the first implementation of the pipeline is shown in Figure \ref{fig:lossy_diagram}
+
+\begin{figure}[H]
+\centering
+  \includegraphics[width=1.0\linewidth, height=14cm, keepaspectratio]{lossy_diagram.png}
+  \caption{Diagram of the Encoding/Decoding Pipeline of the lossy codec}
+  \label{fig:lossy_diagram}
+\end{figure}
+
+\vspace{10pt}
+\section{Model Comparison}
+
+Next came the model comparison stage, and in Table \ref{tab:lossy-codec-comparison} and Table \ref{tab:lossy_codec_comparison}, we can observe the results obtained from the 7 audio files provided (in the _________ folder). Our codec ended up performing drastically better in terms of memory usage than its competitors, as well as doing better decoding time. However, and most importantly, it achieves a higher SNR per bitrate, which was what we were hoping for.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Comprehensive performance, memory, and quality comparison}
+    \label{tab:lossy-codec-comparison}
+
+    \renewcommand{\arraystretch}{1.3}
+    \setlength{\tabcolsep}{4pt}
+
+    \begin{tabularx}{\textwidth}{
+        @{}
+        >{\raggedright\arraybackslash}p{0.22\textwidth}
+        >{\centering\arraybackslash}X
+        >{\centering\arraybackslash}X
+        >{\centering\arraybackslash}X
+        >{\centering\arraybackslash}X
+        >{\centering\arraybackslash}X
+        >{\centering\arraybackslash}X
+        @{}
+    }
+    \toprule
+    \textbf{Codec / Config} & \textbf{Enc. Time (s)} & \textbf{Dec. Time (s)} & \textbf{Enc. Mem (MB)} & \textbf{Dec. Mem (MB)} & \textbf{SNR (dB) at 128k} & \textbf{BD-Rate} \\
+    \midrule
+
+        \textbf{Ours (placeholder values)} 
+        & 0.92 
+        & 0.041 
+        & 17.0 
+        & 14.1 
+        & 33.56 
+        & Baseline \\
+
+        \addlinespace
+        \midrule
+
+        \textbf{Codec 3} 
+        & 0.35 
+        & 0.061 
+        & 51.9 
+        & 52.1 
+        & 19.58 
+        & +148 \% \\
+
+    \bottomrule
+    \end{tabularx}
+    \vspace{2mm}
+    \small
+\end{table}
+
+
+\begin{table}[htbp]
+    \centering
+    \caption{Comparison of target vs. actual bitrates and compression ratios across image codecs}
+    \label{tab:lossy_codec_comparison}
+    \small
+    \begin{tabular}{rrrrrrrrr}
+        \toprule
+        \textbf{Target} &
+        \multicolumn{2}{c}{\textbf{Ours (v2)}} &
+        \multicolumn{2}{c}{\textbf{MP3 (LAME)}} &
+        \multicolumn{2}{c}{\textbf{AAC (FFmpeg)}} &
+        \multicolumn{2}{c}{\textbf{Opus}} \\
+        \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+        \textbf{(kbps)} &
+        \textbf{kbps} & \textbf{Ratio} &
+        \textbf{kbps} & \textbf{Ratio} &
+        \textbf{kbps} & \textbf{Ratio} &
+        \textbf{kbps} & \textbf{Ratio} \\
+        \midrule
+        32 & 32,0 & 44,10 & 32,2 & 43,87 & 33,1 & 42,64 & 33,6 & 42,54 \\
+        48 & 48,0 & 29,40 & 48,2 & 29,28 & 49,6 & 28,50 & 50,4 & 28,33 \\
+        64 & 64,0 & 22,05 & 64,2 & 21,97 & 65,5 & 21,58 & 67,3 & 21,21 \\
+        96 & 96,0 & 14,70 & 96,3 & 14,65 & 97,3 & 14,53 & 100,6 & 14,19 \\
+        128 & 128,0 & 11,03 & 128,4 & 10,99 & 129,8 & 10,89 & 134,4 & 10,62 \\
+        160 & 160,0 & 8,82 & 160,6 & 8,79 & 161.5 & 8,75 & 167,5 & 8,51 \\
+        192 & 192,0 & 7,35 & 192,7 & 7,32 & 194,1 & 7,28 & 199,7 & 7,13 \\
+        256 & 256,0 & 5,51 & 256,9 & 5,49 & 257,2 & 5,50 & 264,4 & 5,38 \\
+        320 & 320,0 & 4,41 & 321,1 & 4,39 & 314,9 & 4,50 & 325,8 & 4,36 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\vspace{40pt}
+\section{Final Adjustments}
+
+Like with the lossless encoder, we were already expecting that block encoding would end up being implemented, to improve our compression results, as well as splitting both channels (in the case of stereo) into MID and SIDE channels. So for the final version of the lossy codec, besides those changes, we have also identified and implemented other possible improvements:
+
+\begin{enumerate}
+    \item \textbf{Change (if necessary):} change description
+\end{enumerate}
+
+After implementing those changes, we observed a noticeable improvement, as seen in Table \ref{tab:incremental_improvement}, specially from the context-adaptive Rice parameter k. Each row of the table is cumulative, and after all the changes done we obtained a BD-rate improvement of about -32.7\% and BD-SNR improvement of +8.056dB.
+
+
+\begin{table}[htbp]
+    \centering
+    \caption{Incremental performance improvements (BD-rate and BD-SNR)}
+    \label{tab:incremental_improvement}
+    \small
+    \begin{tabular}{lrr}
+        \toprule
+        \textbf{Improvement (Cumulative)} &
+        \textbf{BD-rate (bits at equal SNR, \%)} &
+        \textbf{BD-SNR (SNR at equal bitrate, dB)} \\
+        \midrule
+        v1 + context-adaptive Rice parameter 
+        & -30.44 
+        & +7.396 \\
+        
+        + adaptive Mid/Side 
+        & -1.98 
+        & +0.493 \\
+        
+        + deadzone and centroid 
+        & -1.27 
+        & +0.248 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
