@@ -48,7 +48,8 @@ int rice_write_block(FILE *file, const uint32_t *symbols, size_t count,
 // Codifica sequências de resíduos zero no formato atual do contentor
 int rice_write_run_block(FILE *file, const uint32_t *symbols, size_t count,
                          unsigned parameter);
-// Leitura incremental para evitar alocar um buffer do tamanho do bloco
+// Para os modos Rice fixo e corridas, o leitor obtém os bits à medida que precisa deles (leitura incremental),
+// poupando memória temporária
 void rice_reader_init(RiceReader *reader, FILE *file);
 void rice_reader_init_memory(RiceReader *reader, const uint8_t *data, size_t size);
 int rice_read_symbol(RiceReader *reader, unsigned parameter, uint32_t *value);
