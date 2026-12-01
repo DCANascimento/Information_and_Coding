@@ -1,5 +1,6 @@
 // Lê o cabeçalho de PGM/PPM (largura, altura, maxval), valida tudo, 
 // calcula o tamanho esperado e converte bytes em números (e vice-versa), respeitando a ordem dos bytes 
+
 #define _POSIX_C_SOURCE 200809L
 
 #include "image_format.hpp"
@@ -27,9 +28,7 @@ static int is_space_byte(int ch) {
 }
 
 // Lê um campo PNM e guarda no prefixo todos os bytes consumidos
-
-// Ao consumir apenas o separador final (incluindo CRLF), deixa o primeiro byte do raster disponível
- 
+// Ao consumir apenas o separador final, deixa o primeiro byte do raster disponível
 static int pnm_token(FILE *input, ByteVec *prefix, char *token, size_t cap) {
     int ch;
     for (;;) {
@@ -92,7 +91,8 @@ static int parse_u16_nonzero(const char *text, uint16_t *value) {
     return 1;
 }
 
-// Mede o ficheiro sem alterar a posição atual do stream
+// Mede o tamanho do ficheiro, saltando ao fim e voltando à posição original,
+// sem interferir com a leitura ou escrita em curso (posição atual do stream)
 int image_format_get_file_size(FILE *file, uint64_t *size) {
     off_t here = ftello(file);
     if (here < 0 || fseeko(file, 0, SEEK_END) != 0) return 0;
@@ -105,7 +105,6 @@ int image_format_get_file_size(FILE *file, uint64_t *size) {
 
 // Lê P5 (PGM) ou P6 (PPM), valida largura, altura e maxval e preserva o
 // cabeçalho binário original para que a reconstrução fique byte a byte igual
-
 int image_format_parse_pnm(FILE *input, ImageInfo *info) {
     char token[64];
     if (!pnm_token(input, &info->prefix, token, sizeof(token))) return 0;
