@@ -22,7 +22,6 @@ static int quantize_gradient(int32_t gradient, uint32_t t1, uint32_t t2,
 
  // Agrupa gradientes semelhantes em 365 contextos
  //  Gradientes com sinal invertido partilham estado e guardam um sinal para normalizar o resíduo
-
 int16_t predictor_context(int32_t left, int32_t above, int32_t upper_left,
                           int32_t upper_right, uint32_t threshold1,
                           uint32_t threshold2, uint32_t threshold3) {
@@ -38,7 +37,6 @@ int16_t predictor_context(int32_t left, int32_t above, int32_t upper_left,
 
 // Para PPM, aplica uma transformação de cor reversível: guarda G e as diferenças R-G e B-G
 // Para PGM, o sample passa sem transformação
- 
 void predictor_transform_pixel(const uint16_t *source, unsigned channels,
                             int32_t *transformed) {
     if (channels == 1) {
