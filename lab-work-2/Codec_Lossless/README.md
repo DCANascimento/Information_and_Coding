@@ -1,12 +1,13 @@
 # Lab work 2 — codec lossless
 
 Implementação em C++20 do item 4. O programa aceita imagens PGM (P5), PPM (P6) e
-RAW monocromáticas de 8 ou 16 bits. A descodificação reproduz o ficheiro
-original byte a byte, incluindo o cabeçalho e qualquer sufixo de PGM/PPM.
-O código-fonte C++ está na pasta `scr/`, separado por responsabilidades.
+Questão 4, parte 2:
+* Implementação em C++20;
+* Aceita imagens PGM (P5), PPM (P6) e RAW monocromáticas de 8 ou 16 bits;
+* A descodificação reproduz o ficheiro original byte a byte, incluindo o cabeçalho e qualquer sufixo de PGM/PPM;
+* O código-fonte C++ está na pasta `scr/`, separado por responsabilidades
 
 ## Ficheiros do programa
-
 - `main.cpp`: contém a função `main`, a interface de comandos, as mensagens e
   métricas. Interpreta opções, abre os ficheiros e chama as funções do codec.
 - `codec.cpp/.hpp`: percorre a imagem em blocos e coordena a previsão, as
@@ -27,113 +28,81 @@ O cabeçalho de formatos importa `vector` com `using std::vector`, e `main.cpp`
 importa `string` com `using std::string`. Assim os tipos podem ser escritos sem
 o prefixo `std::` nos locais em que são usados.
 
-## Compilar
 
+
+## Compilar
 ```sh
 make
 ```
-
 O build gera `img`, `img_lossless_enc` e `img_lossless_dec`. É necessário um
 compilador C++20, como `g++`, e a biblioteca padrão de C++.
 
+
+
 ## Comandos por formato
-
 Executa estes comandos a partir da pasta `Codec_Lossless`. Substitui `NOME_IMG`
-pelo nome sem extensão, por exemplo `bird` ou `tulips`. Cria as pastas de saída
-se necessário:
-
-```sh
-mkdir -p Compressed_Files Reconstructed_Files
-```
+pelo nome da imagem.
 
 ### PGM
-
 Comprimir:
-
 ```sh
 ./img_lossless_enc ../datasets/imgs-pgm8/NOME_IMG.pgm Compressed_Files/NOME_IMG_pgm.iclc
 ```
-
 Descomprimir:
-
 ```sh
 ./img_lossless_dec Compressed_Files/NOME_IMG_pgm.iclc Reconstructed_Files/NOME_IMG.pgm
 ```
-
 Comparar:
-
 ```sh
 cmp ../datasets/imgs-pgm8/NOME_IMG.pgm Reconstructed_Files/NOME_IMG.pgm
 ```
 
 ### PPM
-
 Comprimir:
-
 ```sh
 ./img_lossless_enc ../datasets/imgs-ppm/NOME_IMG.ppm Compressed_Files/NOME_IMG_ppm.iclc
 ```
-
 Descomprimir:
-
 ```sh
 ./img_lossless_dec Compressed_Files/NOME_IMG_ppm.iclc Reconstructed_Files/NOME_IMG.ppm
 ```
-
 Comparar:
-
 ```sh
 cmp ../datasets/imgs-ppm/NOME_IMG.ppm Reconstructed_Files/NOME_IMG.ppm
 ```
 
 ### RAW de 8 bits
-
-Indica as linhas e colunas. A pasta `imgs-raw8` não existe no dataset atual;
-troca `PASTA_RAW8/IMAGEM.raw` pelo caminho do teu RAW de 8 bits.
-
+Substitui o número de linhas e colunas em "LINHAS" e "COLUNAS".
 Comprimir:
-
 ```sh
-./img_lossless_enc -rows LINHAS -cols COLUNAS -bpp 8 PASTA_RAW8/IMAGEM.raw Compressed_Files/IMAGEM_raw8.iclc
+./img_lossless_enc -rows LINHAS -cols COLUNAS -bpp 8 ../datasets/imgs-raw8/NOME_IMG.raw Compressed_Files/NOME_IMG_raw8.iclc
 ```
-
 Descomprimir:
-
 ```sh
-./img_lossless_dec Compressed_Files/IMAGEM_raw8.iclc Reconstructed_Files/IMAGEM.raw
+./img_lossless_dec Compressed_Files/NOME_IMG_raw8.iclc Reconstructed_Files/NOME_IMG.raw
 ```
-
 Comparar:
-
 ```sh
-cmp PASTA_RAW8/IMAGEM.raw Reconstructed_Files/IMAGEM.raw
+cmp ../datasets/imgs-raw8/NOME_IMG.raw Reconstructed_Files/NOME_IMG.raw
 ```
 
 ### RAW de 16 bits
-
-O dataset atual usa RAW big-endian. Exemplo com ERIS, que tem 2046 linhas e
-2048 colunas:
+O dataset atual usa RAW big-endian
 
 Comprimir:
-
 ```sh
-./img_lossless_enc -rows 2046 -cols 2048 -bpp 16 -be ../datasets/imgs-raw16/ERIS.2024-01-01T06:15:12.592_u16be-1x2046x2048.raw Compressed_Files/ERIS_raw16.iclc
+./img_lossless_enc -rows LINHAS -cols COLUNAS -bpp 16 -be ../datasets/imgs-raw16/NOME_IMG.raw Compressed_Files/NOME_IMG_raw16.iclc
 ```
-
 Descomprimir:
-
 ```sh
-./img_lossless_dec Compressed_Files/ERIS_raw16.iclc Reconstructed_Files/ERIS.raw
+./img_lossless_dec Compressed_Files/NOME_IMG_raw16.iclc Reconstructed_Files/NOME_IMG.raw
 ```
-
 Comparar:
-
 ```sh
-cmp ../datasets/imgs-raw16/ERIS.2024-01-01T06:15:12.592_u16be-1x2046x2048.raw Reconstructed_Files/ERIS.raw
+cmp ../datasets/imgs-raw16/NOME_IMG.raw Reconstructed_Files/NOME_IMG.raw
 ```
 
-Para um RAW little-endian, troca `-be` por `-le`. Nos nomes deste dataset,
-`1x4200x2154` significa um canal, 4200 linhas e 2154 colunas.
+Para um RAW little-endian, troca `-be` por `-le`.
 
 O `cmp` deve usar o mesmo caminho indicado como saída na descompressão. Se
 preferires comparar em `/tmp`, indica esse caminho também na descompressão; por
@@ -143,10 +112,10 @@ Se a saída já existir, o programa acrescenta ` (1)`, ` (2)`, etc. antes da
 extensão e mostra o caminho usado. Nesse caso, usa esse nome apresentado no
 terminal nas operações seguintes.
 
+
 ## Formatos aceites
 
 ### PGM binário (P5)
-
 PGM representa uma imagem monocromática: cada pixel tem um sample. O cabeçalho
 fornece largura, altura e `maxval`; o codec usa 8 bits se `maxval <= 255` e
 16 bits caso contrário. No PGM de 16 bits, os bytes dos samples seguem a ordem
@@ -155,7 +124,6 @@ normalização, e os samples passam pelo preditor MED, ZigZag e Rice adaptativo
 por contexto ou Rice de parâmetro fixo.
 
 ### PPM binário (P6)
-
 PPM guarda três samples intercalados por pixel, na ordem vermelho, verde e azul.
 Também usa 8 bits ou 16 bits conforme `maxval`; os samples de 16 bits são
 big-endian. Antes da predição, o codec aplica uma transformação reversível:
@@ -173,7 +141,6 @@ Depois aplica MED, ZigZag e Rice adaptativo por contexto ou Rice fixo a cada
 um dos três canais transformados.
 
 ### RAW monocromático
-
 RAW não tem cabeçalho. Por isso, ao comprimir é necessário indicar linhas e
 colunas. A profundidade predefinida é 8 bits; para 16 bits usa-se `-bpp 16`.
 Indica também a ordem dos bytes com `-be` ou `-le`; sem opção explícita, o
@@ -182,7 +149,6 @@ exatamente às dimensões e à profundidade indicadas. Os samples seguem MED,
 ZigZag e um dos dois modos Rice, sem transformação de cor.
 
 ## Etapas da compressão
-
 1. A interface identifica o formato e recolhe as dimensões, canais, profundidade
    e endianess. Para PGM/PPM, o módulo de formatos analisa o cabeçalho; para
    RAW, esses dados vêm das opções da linha de comandos.
@@ -217,7 +183,6 @@ ZigZag e um dos dois modos Rice, sem transformação de cor.
    Portanto, o programa não deixa no disco um resultado maior que a entrada.
 
 ## Etapas da descompressão
-
 O decoder valida a assinatura do contentor atual e os seus metadados, recupera
 o cabeçalho PNM original e percorre os blocos. Os blocos literais são copiados
 diretamente. Nos modos Rice fixo e corridas (modos 0 e 3), lê resíduos MED
@@ -228,7 +193,6 @@ escreve os bytes na endianess original, repõe o sufixo PNM e compara o checksum
 Se o contentor estiver truncado ou o checksum divergir, a descodificação falha.
 
 ## Notas de medição
-
 Depois de comprimir, o programa apresenta os tamanhos original e do resultado
 tentado, a taxa `original/resultado` (maior é melhor), a percentagem de redução
 e o tempo e débito em MiB/s. Se não houver redução, informa que não guardou o
@@ -236,6 +200,4 @@ ficheiro. Depois de descomprimir, apresenta o tempo e o débito de saída em MiB
 
 Os tempos dependem do processador, do sistema de ficheiros e do tipo de imagem.
 O Makefile ativa otimizações para desempenho. Os ficheiros `.ppm.gz` têm de ser
-descomprimidos antes: o codec recebe PPM binário, não arquivos gzip. Para
-comparar codecs no relatório, calcular
-`bits por pixel = 8 × tamanho comprimido / número de pixels`.
+descomprimidos antes: o codec recebe PPM binário, não arquivos gzip.
