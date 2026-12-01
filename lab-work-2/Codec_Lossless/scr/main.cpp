@@ -1,6 +1,6 @@
-//Lê o que o utilizador escreveu na linha de comandos,
-//  abre os ficheiros, escolhe um nome de saída que não apague nada (ex: nome (1).ext),
-//  chama o codec e mostra tempo, taxa de compressão e velocidade
+// Lê o que o utilizador escreveu na linha de comandos, abre os ficheiros, escolhe um nome de saída 
+// que não apague nada (ex: nome (1).ext), chama o codec e mostra tempo, taxa de compressão e velocidade
+
 #define _FILE_OFFSET_BITS 64
 #define _POSIX_C_SOURCE 200809L
 
@@ -22,8 +22,7 @@
 
 using std::string;
 
-// Interpreta os argumentos, abre os ficheiros, chama o codec e apresenta métricas. 
-
+// Interpreta os argumentos, abre os ficheiros, chama o codec e apresenta métricas
 void codec_fail(const char *message) {
     fprintf(stderr, "img_lossless: %s\n", message);
 }
@@ -51,8 +50,7 @@ static int encoder_usage_error() {
 
 
  //Se o nome pedido existir, tenta nome (1).ext, nome (2).ext e assim sucessivamente,
- //  para não sobrescrever resultados anteriores
-
+ //para não sobrescrever resultados anteriores
 static string unique_output_path(const string &requested_path) {
     if (access(requested_path.c_str(), F_OK) != 0) return requested_path;
 
@@ -73,7 +71,7 @@ static string unique_output_path(const string &requested_path) {
 
 // Aceita as opções RAW da especificação antes dos dois nomes de ficheiro
 static int encoder_cli(int argc, char **argv) {
-    // O relógio monotónico mede a chamada completa, incluindo leitura e escrita
+    // Conometra a chamada completa, incluindo leitura e escrita
     double started = monotonic_seconds();
     uint32_t rows = 0, cols = 0;
     unsigned raw_bits = 8, raw_endian = 0;
@@ -254,7 +252,7 @@ static int decoder_cli(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
-    // Os aliases antigos escolhem a operação pelo nome; `img` aceita subcomandos
+    // O programa comprime ou descodifica conforme o nome usado: img lossless enc/dec
     const char *program = strrchr(argv[0], '/');
     program = program ? program + 1 : argv[0];
     if (!strcmp(program, "img_lossless_enc")) return encoder_cli(argc, argv);
