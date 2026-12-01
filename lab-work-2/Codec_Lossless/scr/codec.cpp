@@ -1,4 +1,3 @@
-
 // usa MED por componente, classifica gradientes em 365 contextos 
 // e escolhe entre Rice fixo, Golomb adaptativo, corridas zero e modo literal
 
@@ -91,7 +90,8 @@ static int read_u64(FILE *file, uint64_t *value) {
     return 1;
 }
 
-// CRC32C deteta corrupção acidental; não fornece autenticação criptográfica
+// CRC32C: número calculado a partir dos bytes do ficheiro
+// O descodificador recalcula-o e compara, detetando alterações ou dados em falta
 static uint32_t crc32c_update(uint32_t checksum, const uint8_t *data, size_t size) {
     uint32_t crc = ~checksum;
 #if defined(__x86_64__) && defined(__SSE4_2__)
@@ -597,7 +597,7 @@ static int read_exact_or_error(FILE *input, uint8_t *buffer, size_t size) {
 
 int codec_encode_image(FILE *input, FILE *output, ImageInfo *info,
                         uint64_t original_size) {
-    // Valida as dimensões e confere se há bytes suficientes para todo o raster
+    // Valida as dimensões e confere se há bytes suficientes para todos os valores dos pixels das imagens (raster)
     if (!image_format_finalize(info)) {
         codec_fail("dimensões ou formato de imagem inválidos");
         return 0;
@@ -611,6 +611,7 @@ int codec_encode_image(FILE *input, FILE *output, ImageInfo *info,
         codec_fail("o raster PGM/PPM está incompleto");
         return 0;
     }
+    // Netpbm: família de formatos de imagem simples
     if (info->prefix.size() > UINT32_MAX) {
         codec_fail("cabeçalho Netpbm demasiado grande");
         return 0;
@@ -620,7 +621,7 @@ int codec_encode_image(FILE *input, FILE *output, ImageInfo *info,
         info->endian = 0;
     }
 
-    // Cabeçalho do contentor e prefixo PGM/PPM são copiados sem normalização
+    // Cabeçalho do contentor e prefixo PGM/PPM são copiados sem qualquer alteração
     off_t checksum_offset = -1;
     if (!write_header(output, CODED_MODE, info, (uint32_t)info->prefix.size(),
                       0, &checksum_offset) ||
@@ -709,7 +710,8 @@ int codec_encode_image(FILE *input, FILE *output, ImageInfo *info,
         for (size_t i = 0; i < nsamples; ++i) {
             accumulate_run_symbol(&cost_accumulator, symbols[i]);
         }
-        // Rice fixo e corridas usam o histograma exato de resíduos do bloco
+        // Rice fixo e corridas contam os bits a 1 em cada posição dos resíduos ZigZag 
+        // para calcular de uma só vez o custo exato de cada parâmetro Rice k
         BlockCodingCosts costs;
         finish_block_costs(&cost_accumulator, nsamples, &costs);
         uint64_t rice_bits = 0, run_bits = 0;
@@ -757,7 +759,8 @@ int codec_encode_image(FILE *input, FILE *output, ImageInfo *info,
         processed += count;
     }
 
-    // RAW deve terminar exatamente nos pixels; PNM permite preservar um sufixo
+    // Em RAW, bytes a mais são inválidos; 
+    // Em PGM/PPM, os bytes após o raster são guardados como sufixo e devolvidos na descodificação
     suffix_length_offset = ftello(output);
     if (suffix_length_offset < 0 || !write_u64(output, 0)) goto encode_error;
     uint8_t tail[65536];
