@@ -41,3 +41,10 @@ Thumbs.db
 
 # ---- Editor settings (personal) ----
 .vscode/
+
+# ---- Lab work 1 executables ----
+lab-work-1/Project/wav_app
+lab-work-1/Project/wav_cmp
+lab-work-1/Project/wav_effects
+lab-work-1/Project/wav_hist
+lab-work-1/Project/wav_quant
