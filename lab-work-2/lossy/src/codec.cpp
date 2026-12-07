@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <vector>
 
 namespace
@@ -15,20 +16,20 @@ namespace
 
 const char* MAGIC = "ICLY";
 
-// Version 2: 8x8 DCT, orthonormal colour transform (PPM), uniform quantization,
-// adaptive Rice coding.
-const uint8_t VERSION = 2;
+// Version 3: 8x8 DCT, orthonormal colour transform (PPM), deadzone quantization
+// with centroid reconstruction, adaptive Rice coding.
+const uint8_t VERSION = 3;
 
 const int BLOCK = 8;
 
 // Bits of the 'flags' byte of the header.
 const uint8_t FLAG_COLOR_TRANSFORM = 1;
 
-// Header (25 bytes, little-endian):
+// Header (33 bytes, little-endian):
 //   "ICLY" version format channels bits bigEndian quality maxval(16)
-//   width(32) height(32) step(float) flags
+//   width(32) height(32) step(float) flags offset1(float) offset2(float)
 void writeHeader(ByteWriter& w, const Image& img, const EncoderParams& params, double step,
-                 uint8_t flags)
+                 uint8_t flags, const float offsets[2])
 {
     w.putTag(MAGIC);
     w.put8(VERSION);
@@ -42,6 +43,8 @@ void writeHeader(ByteWriter& w, const Image& img, const EncoderParams& params, d
     w.put32(img.height);
     w.putFloat(float(step));
     w.put8(flags);
+    w.putFloat(offsets[0]);
+    w.putFloat(offsets[1]);
 }
 
 // Adaptive models of one channel, shared by all its blocks.
@@ -88,6 +91,62 @@ bool decodeBlock(BitReader& bits, ChannelModel& m, std::vector<int32_t>& q)
     for (uint32_t i = 1; i < q.size(); i++)
         q[i] = i <= last ? zigzagDecode(m.ac[i].decode(bits)) : 0;
     return bits.ok();
+}
+
+// Deadzone quantization of the AC coefficients:  |i| = floor(|X| / step + rounding).
+// With rounding < 0.5, values just above a multiple of the step go to the lower
+// index: more zeros and smaller indices (fewer bits) for a small increase of the
+// error. The AC coefficients are concentrated near zero (Laplacian-like), so in
+// each interval most values sit on the side closer to zero; decoding at their
+// mean (the centroid), |X| = (|i| - offset) * step, instead of at |i| * step
+// reduces the error. The encoder measures the offsets (the mean of |i| - |X| / step)
+// for |i| = 1 and |i| >= 2 and stores them in the header.
+// The DC coefficient is not Laplacian (it is the block mean), so it is simply
+// rounded to the nearest index and decoded at i * step.
+struct CentroidStats
+{
+    double sum[2] = {0, 0};
+    uint64_t count[2] = {0, 0};
+
+    void add(int32_t index, double x)
+    {
+        const int c = index == 1 ? 0 : 1;
+        sum[c] += index - x;
+        count[c]++;
+    }
+
+    float offset(int c) const { return count[c] > 0 ? float(sum[c] / count[c]) : 0.0f; }
+};
+
+// coef: one block of DCT coefficients; q: the indices, in zigzag order.
+void quantizeBlock(const std::vector<double>& coef, const std::vector<int>& scan,
+                   double step, double rounding, std::vector<int32_t>& q,
+                   CentroidStats& stats)
+{
+    q[0] = int32_t(std::lround(coef[scan[0]] / step));
+
+    for (size_t i = 1; i < q.size(); i++)
+    {
+        const double value = coef[scan[i]];
+        const double x = std::abs(value) / step;
+        const int32_t m = int32_t(x + rounding);   // floor, since x + rounding >= 0
+        q[i] = value < 0 ? -m : m;
+        if (m != 0)
+            stats.add(m, x);
+    }
+}
+
+void dequantizeBlock(const std::vector<int32_t>& q, const std::vector<int>& scan,
+                     double step, const float offsets[2], std::vector<double>& coef)
+{
+    coef[scan[0]] = q[0] * step;
+
+    for (size_t i = 1; i < q.size(); i++)
+    {
+        const int32_t m = std::abs(q[i]);
+        const double magnitude = m == 0 ? 0.0 : (m - offsets[m == 1 ? 0 : 1]) * step;
+        coef[scan[i]] = q[i] < 0 ? -magnitude : magnitude;
+    }
 }
 
 // What the encoder and the decoder need to walk the image block by block.
@@ -175,6 +234,7 @@ bool encodeImage(const Image& img, const EncoderParams& params,
     std::vector<double> coef(size_t(n) * n);
     std::vector<int32_t> q(size_t(n) * n);
     std::vector<ChannelModel> models(L.channels, ChannelModel(n * n));
+    CentroidStats stats;
     BitWriter bits;
 
     // Block by block; inside each block, channel by channel.
@@ -186,17 +246,24 @@ bool encodeImage(const Image& img, const EncoderParams& params,
             for (int c = 0; c < L.channels; c++)
             {
                 dct.forward(blocks[c].data(), coef.data());
-
-                for (int i = 0; i < n * n; i++)
-                    q[i] = int32_t(std::lround(coef[scan[i]] / step));
-
+                quantizeBlock(coef, scan, step, params.rounding, q, stats);
                 encodeBlock(bits, models[c], q);
             }
         }
     bits.flush();
 
+    // Reconstruction offsets, or 0 (decode at i * step) if disabled.
+    float offsets[2] = {0, 0};
+    if (params.centroid)
+        for (int c = 0; c < 2; c++)
+            offsets[c] = stats.offset(c);
+
+    if (params.verbose)
+        std::printf("quantizer: step %.3f, rounding %.2f, offsets %.3f (|i| = 1) %.3f (|i| >= 2)\n",
+                    step, params.rounding, offsets[0], offsets[1]);
+
     ByteWriter out;
-    writeHeader(out, img, params, step, color ? FLAG_COLOR_TRANSFORM : 0);
+    writeHeader(out, img, params, step, color ? FLAG_COLOR_TRANSFORM : 0, offsets);
     out.bytes.insert(out.bytes.end(), bits.bytes.begin(), bits.bytes.end());
 
     if (!writeFile(filename, out.bytes))
@@ -234,11 +301,13 @@ bool decodeImage(const std::string& filename, Image& img, std::string& error)
     img.height = r.get32();
     const double step = r.getFloat();
     const uint8_t flags = r.get8();
+    const float offsets[2] = {r.getFloat(), r.getFloat()};
 
     if (!r.ok() || version != VERSION || format > uint8_t(ImageFormat::Ppm) ||
         (img.channels != 1 && img.channels != 3) || (img.bits != 8 && img.bits != 16) ||
         img.width == 0 || img.height == 0 || !(step > 0) ||
-        ((flags & FLAG_COLOR_TRANSFORM) && img.channels != 3))
+        ((flags & FLAG_COLOR_TRANSFORM) && img.channels != 3) ||
+        !(std::abs(offsets[0]) < 1) || !(std::abs(offsets[1]) < 1))
     {
         error = filename + ": invalid or unsupported header";
         return false;
@@ -270,9 +339,7 @@ bool decodeImage(const std::string& filename, Image& img, std::string& error)
                     return false;
                 }
 
-                for (int i = 0; i < n * n; i++)
-                    coef[scan[i]] = q[i] * step;
-
+                dequantizeBlock(q, scan, step, offsets, coef);
                 dct.inverse(coef.data(), blocks[c].data());
             }
 

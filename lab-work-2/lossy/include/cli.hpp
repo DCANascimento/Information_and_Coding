@@ -13,6 +13,14 @@ inline bool parseInt(const char* text, long minimum, long maximum, long& value)
     return end != text && *end == '\0' && value >= minimum && value <= maximum;
 }
 
+// Parses a whole decimal number in [minimum, maximum].
+inline bool parseDouble(const char* text, double minimum, double maximum, double& value)
+{
+    char* end = nullptr;
+    value = std::strtod(text, &end);
+    return end != text && *end == '\0' && value >= minimum && value <= maximum;
+}
+
 // RAW options, shared by every program that reads images:
 //   -rows R  -cols C  -bpp 8|16  -be|-le
 // Returns  1 if argv[i] is one of them (i is moved past its value),

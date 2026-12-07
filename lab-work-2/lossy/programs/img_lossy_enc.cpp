@@ -19,8 +19,9 @@ int usage()
                  "                     input.raw compressed\n"
                  "  -q  quality, 1 (smallest file) ... 100 (best quality); default 75\n"
                  "  -v  print size, bits per pixel and time\n"
-                 "  --no-color  PPM: code R, G, B instead of the colour transformed channels\n");
-    return 1;
+                 "  --no-color  PPM: code R, G, B instead of the colour transformed channels\n"
+                 "  -z r  quantizer rounding, 0..0.5 (0.5 = round to nearest, no deadzone)\n"
+                 "  --no-centroid  decode at the middle of each interval\n");    return 1;
 }
 
 int badOption(const char* option)
@@ -58,6 +59,14 @@ int main(int argc, char** argv)
             params.verbose = true;
         else if (arg == "--no-color")
             params.colorTransform = false;
+        else if (arg == "-z")
+        {
+            if (i + 1 >= argc || !parseDouble(argv[i + 1], 0.0, 0.5, params.rounding))
+                return badOption(argv[i]);
+            i++;
+        }
+        else if (arg == "--no-centroid")
+            params.centroid = false;
         else if (arg.size() > 1 && arg[0] == '-')
             return badOption(argv[i]);
         else
