@@ -82,10 +82,11 @@ int main(int argc, char** argv)
         std::error_code ec;
         const auto bytes = std::filesystem::file_size(files[1], ec);
         const double pixels = double(img.width) * img.height;
-        std::printf("%ux%u, %u channel(s), %u bits, q=%d: %llu bytes, %.4f bpp, %.3f s\n",
+        std::printf("%ux%u, %u channel(s), %u bits, q=%d (step %.3f): "
+                    "%llu bytes, %.4f bpp, %.3f s\n",
                     img.width, img.height, unsigned(img.channels), unsigned(img.bits),
-                    params.quality, (unsigned long long)bytes, 8.0 * double(bytes) / pixels,
-                    seconds);
+                    params.quality, qualityToStep(params.quality, img.maxval),
+                    (unsigned long long)bytes, 8.0 * double(bytes) / pixels, seconds);
     }
     return 0;
 }

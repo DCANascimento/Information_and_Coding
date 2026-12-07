@@ -4,7 +4,7 @@ CPPFLAGS += -Iinclude -MMD -MP
 
 BUILD       := build
 PROGRAMS    := img_lossy_enc img_lossy_dec img_psnr
-LIB_SOURCES := src/image_io.cpp src/codec.cpp
+LIB_SOURCES := src/image_io.cpp src/dct.cpp src/codec.cpp
 LIB_OBJECTS := $(LIB_SOURCES:src/%.cpp=$(BUILD)/%.o)
 
 .PHONY: all clean test
@@ -24,8 +24,10 @@ $(BUILD)/%.o: programs/%.cpp | $(BUILD)
 $(BUILD):
 		mkdir -p $@
 
+LIB_SOURCES := src/image_io.cpp src/dct.cpp src/codec.cpp
+
 test: all
-		./tests/test_io.sh
+		./tests/test_codec.sh
 
 clean:
 		rm -rf $(BUILD) $(PROGRAMS) out
