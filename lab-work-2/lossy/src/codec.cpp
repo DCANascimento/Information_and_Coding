@@ -2,6 +2,7 @@
 
 #include "bitstream.hpp"
 #include "bytes.hpp"
+#include "color.hpp"
 #include "dct.hpp"
 #include "entropy.hpp"
 
@@ -14,15 +15,20 @@ namespace
 
 const char* MAGIC = "ICLY";
 
-// Version 1: 8x8 DCT, uniform quantization, adaptive Rice coding.
-const uint8_t VERSION = 1;
+// Version 2: 8x8 DCT, orthonormal colour transform (PPM), uniform quantization,
+// adaptive Rice coding.
+const uint8_t VERSION = 2;
 
 const int BLOCK = 8;
 
-// Header (24 bytes, little-endian):
+// Bits of the 'flags' byte of the header.
+const uint8_t FLAG_COLOR_TRANSFORM = 1;
+
+// Header (25 bytes, little-endian):
 //   "ICLY" version format channels bits bigEndian quality maxval(16)
-//   width(32) height(32) step(float)
-void writeHeader(ByteWriter& w, const Image& img, const EncoderParams& params, double step)
+//   width(32) height(32) step(float) flags
+void writeHeader(ByteWriter& w, const Image& img, const EncoderParams& params, double step,
+                 uint8_t flags)
 {
     w.putTag(MAGIC);
     w.put8(VERSION);
@@ -35,6 +41,7 @@ void writeHeader(ByteWriter& w, const Image& img, const EncoderParams& params, d
     w.put32(img.width);
     w.put32(img.height);
     w.putFloat(float(step));
+    w.put8(flags);
 }
 
 // Adaptive models of one channel, shared by all its blocks.
@@ -83,59 +90,113 @@ bool decodeBlock(BitReader& bits, ChannelModel& m, std::vector<int32_t>& q)
     return bits.ok();
 }
 
+// What the encoder and the decoder need to walk the image block by block.
+struct Layout
+{
+    int width, height, channels, n;
+    double offset;          // subtracted from the samples to centre them around 0
+    double maxval;
+    bool color;             // the 3 channels go through the colour transform
+};
+
+// Copies the n x n block at (bx, by) of every channel into blocks[c], centred
+// around 0 and colour transformed. Blocks that cross the right/bottom border
+// repeat the last column/row.
+void loadBlocks(const Image& img, const Layout& L, int bx, int by,
+                std::vector<std::vector<double>>& blocks)
+{
+    const int n = L.n, channels = L.channels;
+
+    for (int y = 0; y < n; y++)
+    {
+        const size_t row = size_t(std::min(by + y, L.height - 1)) * L.width;
+        for (int x = 0; x < n; x++)
+        {
+            const size_t first = (row + size_t(std::min(bx + x, L.width - 1))) * channels;
+            const int i = y * n + x;
+
+            for (int c = 0; c < channels; c++)
+                blocks[c][i] = img.samples[first + c] - L.offset;
+
+            if (L.color)
+                ColorTransform::forward(blocks[0][i], blocks[1][i], blocks[2][i],
+                                        blocks[0][i], blocks[1][i], blocks[2][i]);
+        }
+    }
+}
+
+// The inverse of loadBlocks: only the part of the block inside the image is kept;
+// samples are rounded and limited to 0..maxval.
+void storeBlocks(Image& img, const Layout& L, int bx, int by,
+                 std::vector<std::vector<double>>& blocks)
+{
+    const int n = L.n, channels = L.channels;
+
+    for (int y = 0; y < n && by + y < L.height; y++)
+        for (int x = 0; x < n && bx + x < L.width; x++)
+        {
+            const size_t first = (size_t(by + y) * L.width + size_t(bx + x)) * channels;
+            const int i = y * n + x;
+
+            if (L.color)
+                ColorTransform::inverse(blocks[0][i], blocks[1][i], blocks[2][i],
+                                        blocks[0][i], blocks[1][i], blocks[2][i]);
+
+            for (int c = 0; c < channels; c++)
+            {
+                const double v = std::round(blocks[c][i] + L.offset);
+                img.samples[first + c] = uint16_t(std::clamp(v, 0.0, L.maxval));
+            }
+        }
+}
+
 } // namespace
 
 double qualityToStep(int quality, uint16_t maxval)
 {
-    // q = 100 -> 0.5, q = 50 -> 16, q = 1 -> ~478 (for 8-bit images);
-    // scaled with the sample range so that 16-bit images get the same PSNR.
-    return 0.5 * std::pow(2.0, (100 - quality) / 10.0) * (maxval + 1.0) / 256.0;
+    // q = 100 -> 1 (about 56 dB), q = 50 -> 18 (about 37 dB), q = 1 -> 304
+    // (about 21 dB), for 8-bit images; scaled with the sample range so that
+    // 16-bit images get the same PSNR.
+    return std::pow(2.0, (100 - quality) / 12.0) * (maxval + 1.0) / 256.0;
 }
 
 bool encodeImage(const Image& img, const EncoderParams& params,
                  const std::string& filename, std::string& error)
 {
     const double step = qualityToStep(params.quality, img.maxval);
-    const double offset = (img.maxval + 1) / 2.0;   // centre the samples around 0
-    const int w = int(img.width), h = int(img.height), channels = img.channels;
-    const int n = BLOCK;
+    const bool color = params.colorTransform && img.channels == 3;
+    const Layout L{int(img.width), int(img.height), img.channels, BLOCK,
+                   (img.maxval + 1) / 2.0, double(img.maxval), color};
+    const int n = L.n;
 
     Dct2D dct(n);
     const std::vector<int> scan = zigzagScan(n);
-    std::vector<double> block(size_t(n) * n), coef(size_t(n) * n);
+    std::vector<std::vector<double>> blocks(L.channels, std::vector<double>(size_t(n) * n));
+    std::vector<double> coef(size_t(n) * n);
     std::vector<int32_t> q(size_t(n) * n);
+    std::vector<ChannelModel> models(L.channels, ChannelModel(n * n));
     BitWriter bits;
 
-    for (int c = 0; c < channels; c++)
-    {
-        ChannelModel model(n * n);
+    // Block by block; inside each block, channel by channel.
+    for (int by = 0; by < L.height; by += n)
+        for (int bx = 0; bx < L.width; bx += n)
+        {
+            loadBlocks(img, L, bx, by, blocks);
 
-        for (int by = 0; by < h; by += n)
-            for (int bx = 0; bx < w; bx += n)
+            for (int c = 0; c < L.channels; c++)
             {
-                // Blocks that cross the right/bottom border repeat the last column/row.
-                for (int y = 0; y < n; y++)
-                {
-                    const size_t row = size_t(std::min(by + y, h - 1)) * w;
-                    for (int x = 0; x < n; x++)
-                    {
-                        const size_t pixel = row + size_t(std::min(bx + x, w - 1));
-                        block[y * n + x] = img.samples[pixel * channels + c] - offset;
-                    }
-                }
-
-                dct.forward(block.data(), coef.data());
+                dct.forward(blocks[c].data(), coef.data());
 
                 for (int i = 0; i < n * n; i++)
                     q[i] = int32_t(std::lround(coef[scan[i]] / step));
 
-                encodeBlock(bits, model, q);
+                encodeBlock(bits, models[c], q);
             }
-    }
+        }
     bits.flush();
 
     ByteWriter out;
-    writeHeader(out, img, params, step);
+    writeHeader(out, img, params, step, color ? FLAG_COLOR_TRANSFORM : 0);
     out.bytes.insert(out.bytes.end(), bits.bytes.begin(), bits.bytes.end());
 
     if (!writeFile(filename, out.bytes))
@@ -172,35 +233,38 @@ bool decodeImage(const std::string& filename, Image& img, std::string& error)
     img.width = r.get32();
     img.height = r.get32();
     const double step = r.getFloat();
+    const uint8_t flags = r.get8();
 
     if (!r.ok() || version != VERSION || format > uint8_t(ImageFormat::Ppm) ||
         (img.channels != 1 && img.channels != 3) || (img.bits != 8 && img.bits != 16) ||
-        img.width == 0 || img.height == 0 || !(step > 0))
+        img.width == 0 || img.height == 0 || !(step > 0) ||
+        ((flags & FLAG_COLOR_TRANSFORM) && img.channels != 3))
     {
         error = filename + ": invalid or unsupported header";
         return false;
     }
     img.format = ImageFormat(format);
 
-    const double offset = (img.maxval + 1) / 2.0;
-    const int w = int(img.width), h = int(img.height), channels = img.channels;
-    const int n = BLOCK;
+    const Layout L{int(img.width), int(img.height), img.channels, BLOCK,
+                   (img.maxval + 1) / 2.0, double(img.maxval),
+                   (flags & FLAG_COLOR_TRANSFORM) != 0};
+    const int n = L.n;
 
     Dct2D dct(n);
     const std::vector<int> scan = zigzagScan(n);
-    std::vector<double> block(size_t(n) * n), coef(size_t(n) * n);
+    std::vector<std::vector<double>> blocks(L.channels, std::vector<double>(size_t(n) * n));
+    std::vector<double> coef(size_t(n) * n);
     std::vector<int32_t> q(size_t(n) * n);
+    std::vector<ChannelModel> models(L.channels, ChannelModel(n * n));
     BitReader bits(r.position(), r.remaining());
     img.samples.assign(img.sampleCount(), 0);
 
-    for (int c = 0; c < channels; c++)
-    {
-        ChannelModel model(n * n);
-
-        for (int by = 0; by < h; by += n)
-            for (int bx = 0; bx < w; bx += n)
+    for (int by = 0; by < L.height; by += n)
+        for (int bx = 0; bx < L.width; bx += n)
+        {
+            for (int c = 0; c < L.channels; c++)
             {
-                if (!decodeBlock(bits, model, q))
+                if (!decodeBlock(bits, models[c], q))
                 {
                     error = filename + " is truncated or corrupted";
                     return false;
@@ -209,18 +273,10 @@ bool decodeImage(const std::string& filename, Image& img, std::string& error)
                 for (int i = 0; i < n * n; i++)
                     coef[scan[i]] = q[i] * step;
 
-                dct.inverse(coef.data(), block.data());
-
-                // Only the part of the block inside the image is kept.
-                for (int y = 0; y < n && by + y < h; y++)
-                    for (int x = 0; x < n && bx + x < w; x++)
-                    {
-                        const double v = std::round(block[y * n + x] + offset);
-                        const size_t pixel = size_t(by + y) * w + size_t(bx + x);
-                        img.samples[pixel * channels + c] =
-                            uint16_t(std::clamp(v, 0.0, double(img.maxval)));
-                    }
+                dct.inverse(coef.data(), blocks[c].data());
             }
-    }
+
+            storeBlocks(img, L, bx, by, blocks);
+        }
     return true;
 }

@@ -18,7 +18,8 @@ int usage()
                  "       img_lossy_enc [-q quality] [-v] -rows R -cols C [-bpp 8|16] [-be|-le]\n"
                  "                     input.raw compressed\n"
                  "  -q  quality, 1 (smallest file) ... 100 (best quality); default 75\n"
-                 "  -v  print size, bits per pixel and time\n");
+                 "  -v  print size, bits per pixel and time\n"
+                 "  --no-color  PPM: code R, G, B instead of the colour transformed channels\n");
     return 1;
 }
 
@@ -55,6 +56,8 @@ int main(int argc, char** argv)
         }
         else if (arg == "-v")
             params.verbose = true;
+        else if (arg == "--no-color")
+            params.colorTransform = false;
         else if (arg.size() > 1 && arg[0] == '-')
             return badOption(argv[i]);
         else

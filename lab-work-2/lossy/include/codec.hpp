@@ -7,11 +7,12 @@
 struct EncoderParams
 {
     int quality = 75;      // 1 (smallest file) ... 100 (best quality)
+    bool colorTransform = true;  // PPM: code Y, C1, C2 instead of R, G, B
     bool verbose = false;
 };
 
 // Quantization step for a quality (1..100), in units of the image samples.
-// Every 10 quality points halve the step (about +6 dB of PSNR).
+// Every 10 quality points halve the step (about +6 dB of PSNR, so 0.5 dB per point).
 double qualityToStep(int quality, uint16_t maxval);
 
 bool encodeImage(const Image& img, const EncoderParams& params,
