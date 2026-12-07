@@ -1,29 +1,27 @@
 COMPRESSÃO
-tempo PGM:
-tempo PPM: 
-tempo RAW8: 
-tempo RAW16: 
+(7) tempo PGM: 0.357394 s
+(35) tempo PPM: 2.405371 s
+(7) tempo RAW8: 0.362688 s
+(4) tempo RAW16: 0.874202 s
 
-Tempo Total: 
+(53) Tempo Total: 3.999655 s
 
 DESCOMPRESSÃO
-tempo PGM: 
-tempo PPM: 
-tempo RAW8: 
-tempo RAW16: 
+(7) tempo PGM: 0.232561 s
+(35) tempo PPM: 1.916509 s
+(7) tempo RAW8: 0.333815 s
+(4) tempo RAW16: 0.848987 s
 
-Tempo Total: 
+(53) Tempo Total: 3.331872 s
 
 ----------------
 
 Taxas de redução
-média PGM: 
-média PPM: 
-média RAW8: 
-média RAW16: 
+média PGM: 49.6281%
+média PPM: 47.7640%
+média RAW8: 39.5046%
+média RAW16: 53.4174%
 
-Taxa de redução média total:
+Taxa de redução média total: 47.5785%
 
-
-Por atualizar
 
