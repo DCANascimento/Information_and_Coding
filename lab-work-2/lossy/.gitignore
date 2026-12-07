@@ -1,0 +1,5 @@
+/build/
+/out/
+/img_lossy_enc
+/img_lossy_dec
+/img_psnr
