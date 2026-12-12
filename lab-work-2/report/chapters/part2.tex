@@ -1,164 +1,215 @@
-\chapter{Part II - Lossless Image Codec}
+% !TeX root = ../main.tex
+% Allow this chapter to compile on its own or be included by report/main.tex.
+\ifdefined\chapter
+\else
+\documentclass{report}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=1.5cm]{geometry}
+\usepackage[english]{babel}
+\usepackage{amsmath,graphicx,booktabs,array,tabularx,makecell}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\graphicspath{{./}{chapters/}{report/chapters/}}
+\setcounter{chapter}{2}
+\def\parttwostandalone{1}
+\begin{document}
+\fi
 
-Moving to the codecs, the \textbf{\textit{Lossless Image Codec}} is a program that takes an image file and compresses it, to as small of a size as possible, while making all the information in the original recoverable through decompression.
+\begingroup
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\titlespacing*{\section}{0pt}{1.4ex plus .2ex minus .2ex}{.6ex}
+\titlespacing*{\subsection}{0pt}{1.1ex plus .2ex minus .2ex}{.4ex}
+\renewcommand{\arraystretch}{1.15}
+\newcommand{\rg}{R$-$G}
+\newcommand{\bg}{B$-$G}
+\newcommand{\cpp}[1]{\texttt{#1}}
 
-\vspace{10pt}
-\section{State-of-the-Art Evaluation}
+\chapter{Part II -- Lossless Image Codec}
 
-We first decided to make a general evaluation of other lossless image codecs, in order to better understand other implementation, and potentially figure out what we could learn from. After some research we ended up with the information displayed in Table \ref{tab:lossless-codecs}.
+\section{Introduction and Formats}
 
+We developed a lossless C++20 codec for \textbf{PGM (P5)}, \textbf{PPM (P6)} and monochrome \textbf{RAW} images of 8 or 16 bits. PGM and PPM are Netpbm formats: a header (identifier, width, height and maximum sample value, maxval) followed by the \textbf{raster}, the sequence of pixel values. Samples use 8 bits if maxval $\leq 255$ and 16 bits (big-endian) otherwise. PGM has one sample per pixel and PPM three interleaved samples (R, G, B).
 
-\begin{table}[htbp]
-    \centering
-    \caption{Lossless image codec comparison}
-    \label{tab:lossless-codecs}
+\textbf{RAW} has no header, so dimensions, bit depth and byte order are given on the command-line interface (CLI): \cpp{-rows} and \cpp{-cols}, \cpp{-bpp 16} for 16 bits (8 without \cpp{-bpp}) and \cpp{-be} or \cpp{-le} (big-endian by default at 16 bits). The file size must match exactly.
 
-    \renewcommand{\arraystretch}{1.3}
-    \setlength{\tabcolsep}{6pt}
-
-    \begin{tabularx}{\textwidth}{
-        @{}
-        >{\raggedright\arraybackslash}p{0.17\textwidth}
-        >{\raggedright\arraybackslash}X
-        >{\raggedright\arraybackslash}X
-        @{}
-    }
-        \toprule
-        \textbf{Codec / Compressor} & \textbf{Pros} & \textbf{Cons} \\
-        \midrule
-
-        \textbf{Codec 1}
-        &
-        \begin{itemize}[leftmargin=*, nosep]
-            \item Pro
-        \end{itemize}
-        &
-        \begin{itemize}[leftmargin=*, nosep]
-            \item Con
-        \end{itemize}
-        \\
-
-        \addlinespace
-        \midrule
-
-        \textbf{Codec 2}
-        &
-        \begin{itemize}[leftmargin=*, nosep]
-            \item Pro 2
-        \end{itemize}
-        &
-        \begin{itemize}[leftmargin=*, nosep]
-            \item Con 2
-        \end{itemize}
-        \\
-
-
-        \bottomrule
-    \end{tabularx}
-
-    \vspace{2mm}
-    \small
+\begin{table}[ht]
+\centering
+\begin{tabularx}{\textwidth}{@{}l X X X@{}}
+\toprule
+\textbf{Format} & \textbf{PGM} & \textbf{PPM} & \textbf{RAW} \\
+\midrule
+Detection & Starts with P5 & Starts with P6 & Options \cpp{-rows}/\cpp{-cols}/\dots \\
+Channels / bits & 1 / 8 or 16 (maxval $>255$) & 3 / same & 1 / 8 or 16 (\cpp{-bpp}) \\
+Byte order & Big-endian & Big-endian & Selectable (\cpp{-be}/\cpp{-le}) \\
+Header & Preserved byte for byte & Same & None \\
+Bytes after the pixels & Preserved & Preserved & Not allowed. Exact size \\
+Color transform & No & Yes (G, \rg, \bg) & No \\
+Threads & 1 & 3 & 1 \\
+\bottomrule
+\end{tabularx}
 \end{table}
 
-\vspace{10pt}
-\section{Our Implementation}
+\section{Methods Used}
 
-This part of the work was split into a few submodules:
+All formats use \textbf{MED} prediction and \textbf{ZigZag} mapping. PPM first applies the reversible color transform (R, G, B) $\rightarrow$ (G, \rg, \bg). Each block is then coded in the smallest eligible mode. RAW follows the PGM path.
 
-\begin{itemize}
-    \item \textbf{file.cpp} File description
+\textbf{MED} predicts each sample from three known neighbors: L (left), A (above) and C (above-left). If $C \geq \max(L, A)$ it predicts $\min(L, A)$. If $C \leq \min(L, A)$ it predicts $\max(L, A)$. Otherwise it predicts $L + A - C$.
 
-\end{itemize}
+\textbf{ZigZag} maps signed residuals to non-negative integers, so that small residuals of either sign give small symbols.
 
-\paragraph{Compression pipeline (placeholder):}
-\[
-\begin{aligned}
-&\texttt{main.cpp} \; (\texttt{runApplication()} \to \texttt{compressFile()})\\
-&\to \texttt{wav.cpp} \; (\texttt{loadWavInfo()}: \text{samples, metadata, } \texttt{WavLayout})\\
-&\to \texttt{block\_codec.cpp} \; (\texttt{encodeBlockPayload()}: \text{block partitioning and encoding selection})\\
-&\quad \begin{cases}
-\texttt{makeResidualValues()}: \text{channel modes, first-/second-order prediction, ZigZag}\\
-\texttt{chooseRiceK()} \to \texttt{riceEncode()} \to \texttt{BitWriter}\\
-\text{Raw PCM per block, if Rice does not reduce the size}
-\end{cases}\\
-&\to \texttt{format.cpp} \; (\texttt{writeCompressedFile()})
-\end{aligned}
-\]
+\textbf{Rice} (parameter $k$) codes a non-negative symbol by writing its quotient by $2^k$ in unary (that many zeros, then a 1) followed by the $k$ bits of the remainder. A low $k$ favors small symbols. A higher $k$ avoids long quotients.
 
-\paragraph{Decompression pipeline (placeholder):}
-\[
-\begin{aligned}
-&\texttt{main.cpp} \; (\texttt{decompressFile()})\\
-&\to \texttt{format.cpp} \; (\texttt{readCompressedFile()}: \text{header validation and prefix, suffix, and payload extraction})\\
-&\to \texttt{block\_codec.cpp} \; (\texttt{decodeBlockPayload()}: \text{record parsing and block decoding})\\
-&\quad \begin{cases}
-\text{Rice block: } \texttt{riceDecode()} \text{ using } \texttt{BitReader}\\
-\quad \to \texttt{zigzagDecode()} \to \text{inverse prediction and, if needed, mid/side decoding}\\
-\text{Raw PCM block: direct sample reconstruction}
-\end{cases}\\
-&\to \texttt{wav.cpp} \; (\texttt{saveWavPreservingLayout()})
-\end{aligned}
-\]
+\section{Coding Modes}
+
+The image is processed in \textbf{blocks of up to 4096 pixels}, and the first byte of each block gives its mode: \textbf{0} fixed Rice, \textbf{1} literal, \textbf{2} adaptive Rice, \textbf{3} zero runs. \cpp{codec.cpp} tests the modes in the order $3 \rightarrow 2 \rightarrow 0 \rightarrow 1$, but all costs are computed per block (no successive compressions). A compressed mode is eligible only if \textbf{strictly smaller} than the literal block. Among the eligible modes, the cheapest wins.
+
+\textbf{Mode 3 --- zero runs.} Codes runs of zero residuals (exact predictions), typical of flat backgrounds, synthetic images and graphics. Each run length is coded with Exp-Golomb and the non-zero residual that follows with Rice (the next run may have length 0).
+
+\textbf{Mode 2 --- adaptive Rice.} Each context (and channel) has its own $k$, adjusted during coding. Contexts come from signed local gradients (intensity differences between neighbors). Similar combinations are merged and the residual's sign may be flipped so that symmetric patterns share statistics (the decoder restores it. Modes 0 and 3 use the original MED residual). Each context stores \textbf{A} (sum of absolute residuals) and \textbf{N} (occurrences). K is the smallest value with $N \times 2^k \geq A$. When $N$ reaches 64, $A$ is halved (rounded up) and $N$ becomes 32, so the model follows recent changes. The state persists across blocks and changes only when mode 2 is chosen: the encoder tests a copy (\cpp{adaptive\_trial}) and promotes it only then. The decoder repeats the update.
+
+\textbf{Mode 0 --- fixed Rice.} One $k$ per block: all 32 possible values are evaluated in a single pass and the cheapest is chosen.
+
+\textbf{Mode 1 --- literal.} Copies the original bytes when no compressed mode pays off (noisy blocks). The two-byte tag bounds the cost.
+
+\textbf{Trends:} smooth natural images $\rightarrow$ mode 2; large flat areas $\rightarrow$ 3; short or irregular blocks $\rightarrow$ 0; noise $\rightarrow$ 1.
+
+\section{Architecture}
+
+\begin{table}[ht]
+\centering
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{File} & \textbf{Role} \\
+\midrule
+\cpp{main.cpp} & Reads the CLI, opens the files, picks an output name that overwrites nothing, calls the codec and reports time, rate and speed. \\
+\cpp{image\_format.cpp} & Reads and validates the PGM/PPM header, computes the expected size and converts bytes to numbers (and back) per byte order. \\
+\cpp{predictor.cpp} & MED predictor, context computation (``zone type'') and PPM color transform. \\
+\cpp{zigzag.cpp} & Converts signed errors into non-negative numbers. \\
+\cpp{rice.cpp} & Writes and reads numbers as short bit sequences (the several Rice methods). \\
+\cpp{codec.cpp} & Splits into blocks, picks the best mode, handles threads, writes the container, checks integrity. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\cpp{codec.hpp} is the contract between \cpp{main.cpp} and the codec and returns \textbf{ERROR}, \textbf{OK} or \textbf{NOT SMALLER} (compression is discarded because the container would not shrink the file).
+
+\section{Compression and Decompression}
 
 \begin{figure}[H]
 \centering
-  \includegraphics[width=1.0\linewidth, height=14cm, keepaspectratio]{lossless_diagram.png}
-  \caption{Diagram of the Encoding/Decoding Pipeline of the lossless codec}
-  \label{fig:lossless_diagram}
+\includegraphics[width=0.70\textwidth]{Lossless_Codec_Flow.pdf}
+\caption{Encoding and decoding flows of the codec.}
 \end{figure}
 
+\textbf{Compression (PGM/PPM, see figure):} \cpp{main.cpp} $\rightarrow$ \cpp{image\_format.cpp} $\rightarrow$ \cpp{codec.cpp} $\rightarrow$ \cpp{predictor.cpp} $\rightarrow$ \cpp{zigzag.cpp} $\rightarrow$ \cpp{rice.cpp} $\rightarrow$ \cpp{codec.cpp} $\rightarrow$ \cpp{.iclc} file. For each block (for PPM, after the color transform and with the three channels processed separately), \cpp{predictor.cpp} applies MED and classifies the context, \cpp{zigzag.cpp} and \cpp{rice.cpp} prepare the candidates, and \cpp{codec.cpp} compares their costs with the literal block and records the mode. PGM is identical, with one channel and no color transform.
 
-\vspace{10pt}
-\section{Model Comparison}
+\textbf{RAW:} the same path, except that \cpp{main.cpp} takes the dimensions, bit depth and byte order from the CLI. \cpp{image\_\allowbreak format\_\allowbreak parse\_\allowbreak pnm} is not called; \cpp{image\_format.cpp} reads the samples.
 
-To compare our codec with state-of-the-art codecs, all of them were evaluated on the \texttt{_________} folder provided by the teachers. It contains 20 WAV files
+\textbf{Decompression:} \cpp{main.cpp} $\rightarrow$ \cpp{codec.cpp} reads the metadata and, for each block, follows the path of the stored mode. Modes 0 and 3: \cpp{rice.cpp} reads the symbols (and, in mode 3, the run lengths), \cpp{zigzag.cpp} recovers the residuals and \cpp{codec.cpp} applies MED. Mode 2: the same, with the adaptive model and contexts recomputed by \cpp{predictor.cpp}. Mode 1: copies the pixels and updates the rows used to predict later blocks. For PPM, (G, \rg, \bg) is reverted and the RGB pixels are interleaved. The samples are written in the original byte order, the header and any suffix are restored and the \textbf{CRC32C} is validated.
 
-We have chosen the following configurations for each model:
+The \textbf{CRC32C} (32 bits, stored in a 64-bit field) is computed over the PGM/PPM header, raster and any suffix (for RAW, over the samples) and recomputed when decoding. It detects accidental corruption but does not authenticate: anyone who alters the data can recompute it, so proving origin or preventing deliberate changes requires a key or signature.
 
-\begin{itemize}
+\section{Comparison with Other Codecs}
 
-    \item \textbf{Model:} Configuration
+\subsection{JPEG-LS}
 
-\end{itemize}
+\textbf{Similarities:} same MED predictor [1]. Same 365 contexts (three gradients, merged by sign). Same per-context state ($A$ and $N$, halving at 64, initial $A = (\mathrm{maxval}+32)/64$). Same choice of $k$ with Golomb/Rice coding. Components coded separately. Same ZigZag mapping.
 
-\begin{table}[htbp]
-    \centering
-    \caption{Comparison of lossless audio compression models}
-    \label{tab:codec_comparison}
-    \small
-    \begin{tabular}{lrrrrrrr}
-        \toprule
-        \textbf{Codec} &
-        \textbf{Total output} &
-        \textbf{Image} &
-        \textbf{Reduction} &
-        \textbf{Comp. (s; MB/s)} &
-        \textbf{Decomp. (s; MB/s)} &
-        \textbf{Memory peak} \\
-        \midrule
-        Model (palceholder values)
-        & 60 424 392 B
-        & 48,31\%
-        & 51,69\%
-        & 8,884; 14,08
-        & 5,112; 24,47
-        & 21,38 / 21,15 MiB \\
-        \bottomrule
-    \end{tabular}
+\textbf{Differences:} (1) JPEG-LS corrects the bias of each context. This codec does not, which may cost some efficiency. (2) JPEG-LS run mode starts in flat neighborhoods and uses context. Mode 3 counts consecutive zero residuals and decides per block, which is simpler. (3) JPEG-LS limits the Golomb code length and provides an escape. Here quotients can be larger, with safety limits in the decoder. (4) Here four representations compete per block, instead of the standard's regular and run modes. (5) JPEG-LS has NEAR (near-lossless). Here only lossless. (6) PPM always uses G, \rg, \bg, whereas JPEG-LS allows several interleavings. (7) JPEG-LS is an international standard. \cpp{.iclc} is a custom, non-interoperable container.
+
+\subsection{JPEG XL (lossless mode)}
+
+\textbf{Similarities:} predicts pixels from neighbors and codes the error [2]. Uses contexts. Applies a reversible color transform (RCT) similar to G, \rg, \bg. Can use several threads.
+
+\textbf{Differences:} (1) Several predictors, including a weighted self-correcting one, versus the simpler MED. (2) Image-adaptive contexts and predictors signaled in the stream, versus 365 fixed contexts. (3) ANS entropy coding, closer to the average entropy, versus Rice, which spends a whole number of bits per symbol. (4) Palettes, Squeeze, search for repeated patterns and ordering for progressive decoding. (5) Transparency, extra channels, up to 32 bits and animation. This codec only handles PGM/PPM (8 or 16 bits) and monochrome RAW. (6) Higher complexity. Compression and speed must be measured under identical conditions.
+
+\subsection{General-purpose compressors (zstd, LZMA/xz, DEFLATE, bzip2)}
+
+\textbf{Similarities:} they are lossless [3]. They look for redundancy and use entropy codes (Huffman, FSE, range coding). LZMA uses an adaptive statistical model.
+
+\textbf{Differences:} (1) They do not know the image grid, unlike this codec, which uses the 2D neighborhood. (2) LZ methods look for exact byte repetitions, rare in photographs but long in screenshots, text, icons and synthetic images, where zstd or LZMA can beat this codec, which does not search across blocks. (3) At 16 bits they see the most and least significant bytes together (the latter varies more), whereas this codec reads each sample as a numeric value. (4) zstd favors speed. LZMA/xz trades time for size. (5) They work on any file. This codec only on PGM, PPM and RAW. (6) Delta or byte-shuffle filters would help, but they received the original bytes.
+
+\subsection{Experimental Results}
+
+The evaluation was carried out on a sample of 53 files (7 PGM, 35 PPM, 7 8-bit RAW and 4 16-bit RAW), each of which was compressed and decompressed three times by every program. All values reported below are per-file averages. The bits per pixel (\textbf{bpp}) are computed as $8 \times \text{compressed size} / (\text{width} \times \text{height})$, taking all three channels into account for PPM files. The \textbf{reduction} is the mean of $100 \times (1 - \text{compressed}/\text{original})$ over all files, where the original size includes the header for PGM/PPM files and only the samples for RAW files.
+
+General-purpose tools were given the whole file. For RAW images, JPEG-LS and JPEG XL operated on a temporary PGM file, whose creation is not included in the measured time. Wall-clock time and peak RSS were measured on Ubuntu 26.04.1 LTS, running on an Intel Core i7-8550U.
+
+The software versions used were as follows: this codec at commit f3ea3c2, CharLS 3.0.0, Libjxl 0.11.1, Zstd 1.5.7, Xz 5.8.3, Gzip 1.14 and Bzip2 1.0.8. The parameters were: JPEG-LS with NEAR$=0$ and no colour transform; JPEG XL with distance 0, effort 7 and a single thread; Zstd level 3; Xz level 6; Gzip level 6; and Bzip2 level 9. All external tools ran on a single thread, whereas this codec uses three workers for PPM files and one for PGM/RAW files, with this parallelism already reflected in the reported timings.
+
+\medskip
+\noindent
+\textit{Note on the use of AI.} The results presented below were obtained with the assistance of an AI tool. The procedure followed by the AI to produce them is described in more detail in the report on the use of AI assistance.
+Each cell: \textbf{bpp / mean reduction}. \textbf{Compression / decompression time}. \textbf{Compression / decompression RSS}.
+
+\begin{table}[ht]
+\centering
+\small
+\renewcommand{\arraystretch}{0.95}
+\begin{tabular}{@{}l c c c c@{}}
+\toprule
+\textbf{Codec} & \textbf{PGM (n=7)} & \textbf{PPM (n=35)} & \textbf{8-bit RAW (n=7)} & \textbf{16-bit RAW (n=4)} \\
+\midrule
+This codec &
+\makecell{4.030 / 49.63\%\\0.054 / 0.050 s\\4.44 / 4.43 MiB} &
+\makecell{12.537 / 47.76\%\\0.069 / 0.048 s\\4.50 / 4.50 MiB} &
+\makecell{4.030 / 49.63\%\\0.050 / 0.045 s\\4.45 / 4.44 MiB} &
+\makecell{7.453 / 53.42\%\\0.263 / 0.219 s\\4.45 / 4.45 MiB} \\
+\addlinespace
+JPEG-LS (CharLS) &
+\makecell{3.883 / 51.46\%\\0.037 / 0.035 s\\5.82 / 5.44 MiB} &
+\makecell{13.210 / 44.96\%\\0.036 / 0.035 s\\6.45 / 5.94 MiB} &
+\makecell{3.883 / 51.46\%\\0.033 / 0.031 s\\5.81 / 5.44 MiB} &
+\makecell{7.254 / 54.66\%\\0.145 / 0.153 s\\19.95 / 15.67 MiB} \\
+\addlinespace
+JPEG XL &
+\makecell{3.708 / 53.65\%\\0.775 / 0.102 s\\41.15 / 10.63 MiB} &
+\makecell{7.003 / 70.82\%\\0.685 / 0.095 s\\34.89 / 13.99 MiB} &
+\makecell{3.708 / 53.65\%\\0.758 / 0.092 s\\41.12 / 10.63 MiB} &
+\makecell{7.122 / 55.49\%\\4.496 / 0.653 s\\148.88 / 31.49 MiB} \\
+\addlinespace
+zstd &
+\makecell{5.859 / 26.76\%\\0.026 / 0.009 s\\5.67 / 4.15 MiB} &
+\makecell{10.949 / 54.38\%\\0.021 / 0.009 s\\6.57 / 4.41 MiB} &
+\makecell{5.764 / 27.95\%\\0.014 / 0.005 s\\5.57 / 4.19 MiB} &
+\makecell{8.840 / 44.75\%\\0.083 / 0.023 s\\17.35 / 6.43 MiB} \\
+\addlinespace
+xz (LZMA2) &
+\makecell{4.679 / 41.51\%\\0.312 / 0.026 s\\25.20 / 3.05 MiB} &
+\makecell{8.788 / 63.38\%\\0.581 / 0.027 s\\28.21 / 3.38 MiB} &
+\makecell{4.680 / 41.50\%\\0.332 / 0.028 s\\25.19 / 3.03 MiB} &
+\makecell{7.674 / 52.04\%\\6.412 / 0.228 s\\66.59 / 7.52 MiB} \\
+\addlinespace
+gzip (DEFLATE) &
+\makecell{5.617 / 29.79\%\\0.040 / 0.007 s\\2.01 / 1.87 MiB} &
+\makecell{10.611 / 55.79\%\\0.076 / 0.010 s\\2.10 / 1.89 MiB} &
+\makecell{5.616 / 29.80\%\\0.066 / 0.011 s\\2.00 / 1.86 MiB} &
+\makecell{8.953 / 44.04\%\\0.881 / 0.070 s\\2.07 / 1.88 MiB} \\
+\addlinespace
+bzip2 &
+\makecell{4.665 / 41.69\%\\0.095 / 0.060 s\\5.09 / 3.53 MiB} &
+\makecell{8.238 / 65.68\%\\0.141 / 0.056 s\\7.66 / 4.93 MiB} &
+\makecell{4.664 / 41.70\%\\0.064 / 0.043 s\\5.10 / 3.51 MiB} &
+\makecell{7.425 / 53.59\%\\0.857 / 0.527 s\\7.94 / 5.10 MiB} \\
+\bottomrule
+\end{tabular}
 \end{table}
 
-In the table \ref{tab:codec_comparison}, the memory peak collumns considers the peak during compression and during decompression (left and right, respectively). Our model seems to lag behind in compression efficiency and file size. It uses simpler techniques and experiences higher execution time and memory overhead due to exhaustive parameter searching kept entirely in RAM. However, it seems to outperform generic compressors in overall compressed size. It creates smaller files than Zstandard (which is faster but less efficient) and beats out LZMA in compression ratio while drastically beating LZMA's execution time and memory usage.
+\textbf{JPEG XL} had the lowest bpp in all four groups (3.708 for PGM and RAW8. 7.003 for PPM. 7.122 for RAW16), but with more time and memory, especially for RAW16. \textbf{zstd} was the fastest at compression, with the lowest reduction in PGM and RAW8. This codec kept a peak RSS near 4.4 MiB and, for PGM and RAW8, compressed better than the general-purpose tools (JPEG-LS and JPEG XL reached a lower bpp). For PPM, all tools except JPEG-LS reduced more than this codec. For RAW16, bzip2 came close. In short: JPEG XL favors reduction, zstd speed, and this codec low memory with competitive rates on PGM and RAW8.
 
-\vspace{10pt}
-\section{Final Adjustments}
+These results reflect the settings listed above: the developed codec used three workers for PPM and one for PGM/RAW, while the external tools ran on one thread. Compression level and effort settings affect the trade-off between file size and speed, so different settings could change the results.
 
-Given our obtained results, we decided on some changes that could potentially improve our compression results:
+\textbf{Validation:} in all 53 files, the codec and the general-purpose tools were compared byte by byte. For JPEG-LS and JPEG XL, dimensions, channels and raster were compared (their headers may not be preserved). All reconstructions matched.
 
-\begin{enumerate}
-
-    \item \textbf{Change (if necessary):} Change description
-
-
-\end{enumerate}
-
-\end{table}
+\ifdefined\parttwostandalone
+\endgroup
+\def\parttwofinalize{\end{document}}
+\else
+\endgroup
+\def\parttwofinalize{}
+\fi
+\parttwofinalize
