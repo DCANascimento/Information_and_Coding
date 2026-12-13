@@ -1,0 +1,18 @@
+# Evolution of the codec
+
+Reference: results/rd/v1.csv   (PSNR range 25-50 dB)
+
+| compared with | images | BD-rate (%) | BD-PSNR (dB) |
+|---|---|---:|---:|
+| results/rd/v2.csv | all (19) | -11.05 | +1.082 |
+| results/rd/v2.csv | ppm (12) | -17.77 | +1.743 |
+| results/rd/v2.csv | pgm (7) | +0.48 | -0.050 |
+| results/rd/v3.csv | all (19) | -16.95 | +1.584 |
+| results/rd/v3.csv | ppm (12) | -23.12 | +2.211 |
+| results/rd/v3.csv | pgm (7) | -6.39 | +0.510 |
+
+| codec | runs | enc (ms) | dec (ms) | enc mem (MB) | dec mem (MB) | peak enc / dec (MB) |
+|---|---:|---:|---:|---:|---:|---:|
+| v1 | 228 | 17.4 | 19.4 | 6.0 | 5.9 | 11.7 / 10.5 |
+| v2 | 228 | 19.0 | 19.2 | 6.0 | 5.9 | 11.4 / 10.5 |
+| v3 | 228 | 17.8 | 20.4 | 6.0 | 5.9 | 11.1 / 10.5 |
