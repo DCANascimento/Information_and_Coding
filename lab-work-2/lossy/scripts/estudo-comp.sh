@@ -20,6 +20,7 @@ CONFIGS=(
     "no-deadzone|-z 0.5"
     "no-centroid|--no-centroid"
     "no-deadzone-no-centroid|-z 0.5 --no-centroid"
+    "no-deblock|--no-deblock"
 )
 
 mkdir -p "$DIR" "$(dirname "$table")"
