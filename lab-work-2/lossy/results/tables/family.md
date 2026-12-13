@@ -6,33 +6,33 @@ Reference: results/rd/jpeg.csv   (PSNR range 25-50 dB)
 
 | compared with | images | BD-rate (%) | BD-PSNR (dB) |
 |---|---|---:|---:|
-| results/rd/v4.csv | all (19) | -43.69 | +3.916 |
-| results/rd/v4.csv | ppm (12) | -50.27 | +4.328 |
-| results/rd/v4.csv | pgm (7) | -32.40 | +3.209 |
+| results/rd/v5_final.csv | all (19) | -46.64 | +4.064 |
+| results/rd/v5_final.csv | ppm (12) | -53.84 | +4.482 |
+| results/rd/v5_final.csv | pgm (7) | -34.31 | +3.348 |
 
 Reference: results/rd/jpeg444.csv   (PSNR range 25-50 dB)
 
 | compared with | images | BD-rate (%) | BD-PSNR (dB) |
 |---|---|---:|---:|
-| results/rd/v4.csv | all (19) | -33.20 | +2.960 |
-| results/rd/v4.csv | ppm (12) | -33.66 | +2.815 |
-| results/rd/v4.csv | pgm (7) | -32.40 | +3.209 |
+| results/rd/v5_final.csv | all (19) | -35.20 | +3.095 |
+| results/rd/v5_final.csv | ppm (12) | -35.72 | +2.947 |
+| results/rd/v5_final.csv | pgm (7) | -34.31 | +3.348 |
 
 Reference: results/rd/jpeg2000.csv   (PSNR range 25-50 dB)
 
 | compared with | images | BD-rate (%) | BD-PSNR (dB) |
 |---|---|---:|---:|
-| results/rd/v4.csv | all (19) | +3.11 | -0.165 |
-| results/rd/v4.csv | ppm (12) | +5.82 | -0.299 |
-| results/rd/v4.csv | pgm (7) | -1.54 | +0.065 |
+| results/rd/v5_final.csv | all (19) | -0.12 | +0.028 |
+| results/rd/v5_final.csv | ppm (12) | +2.46 | -0.111 |
+| results/rd/v5_final.csv | pgm (7) | -4.55 | +0.268 |
 
 Reference: results/rd/jpegxl.csv   (PSNR range 25-50 dB)
 
 | compared with | images | BD-rate (%) | BD-PSNR (dB) |
 |---|---|---:|---:|
-| results/rd/v4.csv | all (19) | -16.59 | +1.268 |
-| results/rd/v4.csv | ppm (12) | -23.79 | +1.721 |
-| results/rd/v4.csv | pgm (7) | -4.25 | +0.490 |
+| results/rd/v5_final.csv | all (19) | -18.81 | +1.410 |
+| results/rd/v5_final.csv | ppm (12) | -26.46 | +1.878 |
+| results/rd/v5_final.csv | pgm (7) | -5.70 | +0.608 |
 
 ## By PSNR range, relative to JPEG 2000
 
@@ -40,31 +40,31 @@ Reference: results/rd/jpeg2000.csv   (PSNR range 25-32 dB)
 
 | compared with | images | BD-rate (%) | BD-PSNR (dB) |
 |---|---|---:|---:|
-| results/rd/v4.csv | all (19) | +19.78 | -0.706 |
-| results/rd/v4.csv | ppm (12) | +20.25 | -0.733 |
-| results/rd/v4.csv | pgm (7) | +18.97 | -0.658 |
+| results/rd/v5_final.csv | all (19) | +8.19 | -0.287 |
+| results/rd/v5_final.csv | ppm (12) | +8.77 | -0.313 |
+| results/rd/v5_final.csv | pgm (7) | +7.20 | -0.241 |
 
 Reference: results/rd/jpeg2000.csv   (PSNR range 32-40 dB)
 
 | compared with | images | BD-rate (%) | BD-PSNR (dB) |
 |---|---|---:|---:|
-| results/rd/v4.csv | all (19) | +3.06 | -0.011 |
-| results/rd/v4.csv | ppm (12) | +4.10 | -0.140 |
-| results/rd/v4.csv | pgm (7) | +1.29 | +0.210 |
+| results/rd/v5_final.csv | all (19) | +0.86 | +0.099 |
+| results/rd/v5_final.csv | ppm (12) | +2.09 | -0.039 |
+| results/rd/v5_final.csv | pgm (7) | -1.24 | +0.337 |
 
 Reference: results/rd/jpeg2000.csv   (PSNR range 40-50 dB)
 
 | compared with | images | BD-rate (%) | BD-PSNR (dB) |
 |---|---|---:|---:|
-| results/rd/v4.csv | all (18) | -5.03 | +1.132 |
-| results/rd/v4.csv | ppm (11) | -0.23 | +0.149 |
-| results/rd/v4.csv | pgm (7) | -12.58 | +2.676 |
+| results/rd/v5_final.csv | all (18) | -5.01 | +1.110 |
+| results/rd/v5_final.csv | ppm (11) | -0.22 | +0.149 |
+| results/rd/v5_final.csv | pgm (7) | -12.54 | +2.620 |
 
 ## Time and memory
 
 | codec | runs | enc (ms) | dec (ms) | enc mem (MB) | dec mem (MB) | peak enc / dec (MB) |
 |---|---:|---:|---:|---:|---:|---:|
-| v4 | 228 | 24.6 | 24.4 | 6.0 | 5.9 | 11.0 / 10.4 |
+| v5_final | 228 | 24.5 | 26.8 | 6.0 | 6.0 | 11.2 / 10.6 |
 | jpeg | 228 | 4.6 | 3.5 | 3.2 | 2.2 | 6.8 / 2.2 |
 | jpeg444 | 228 | 6.0 | 4.2 | 3.7 | 2.2 | 6.8 / 2.2 |
 | jpeg2000 | 228 | 84.1 | 22.4 | 11.0 | 8.7 | 22.3 / 16.3 |
