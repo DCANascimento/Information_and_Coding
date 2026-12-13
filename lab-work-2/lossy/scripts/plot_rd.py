@@ -25,15 +25,16 @@ import matplotlib.pyplot as plt
 # Each codec keeps its colour and marker in every figure (the marker also tells
 # the curves apart in black and white). Other names take the spare styles.
 STYLES = {
-    "v3":       ("#257de0", "o"),
+    "v4":       ("#257de0", "o"),
     "jpeg":     ("#f47230", "s"),
     "jpeg444":  ("#00b894", "D"),
     "jpeg2000": ("#f2a600", "^"),
     "jpegxl":   ("#ee7fac", "v"),
     "v1":       ("#008a17", "P"),
     "v2":       ("#6a4ce2", "X"),
+    "v3":       ("#ec4647", "*"),
 }
-SPARE = [("#ec4647", "*"), ("#666666", "h"), ("#191919", "p")]
+SPARE = [("#666666", "h"), ("#191919", "p")]
 
 
 def style(label, used):

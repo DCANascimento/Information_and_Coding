@@ -12,9 +12,9 @@ FIGS=results/figs
 TABLES=results/tables
 mkdir -p "$FIGS" "$TABLES"
 
-OURS=$R/v3.csv
+OURS=$R/v4.csv
 FAMILY="$R/jpeg.csv $R/jpeg444.csv $R/jpeg2000.csv $R/jpegxl.csv"
-VERSIONS="$R/v1.csv $R/v2.csv $R/v3.csv"
+VERSIONS="$R/v1.csv $R/v2.csv $R/v3.csv $R/v4.csv"
 
 # Comparison with the JPEG family: mean curves per image type and two examples.
 # PGM images have no chroma, so jpeg444 is the same as jpeg there.
