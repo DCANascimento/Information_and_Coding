@@ -1,10 +1,9 @@
 #include "codec.hpp"
-
+#include "arith.hpp"
 #include "bitstream.hpp"
 #include "bytes.hpp"
 #include "color.hpp"
 #include "dct.hpp"
-#include "entropy.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -17,9 +16,9 @@ namespace
 
 const char* MAGIC = "ICLY";
 
-// Version 3: 8x8 DCT, orthonormal colour transform (PPM), deadzone quantization
-// with centroid reconstruction, adaptive Rice coding.
-const uint8_t VERSION = 3;
+// Version 4: 8x8 DCT, orthonormal colour transform (PPM), deadzone quantization
+// with centroid reconstruction, context-adaptive binary arithmetic coding.
+const uint8_t VERSION = 4;
 
 const int BLOCK = 8;
 
@@ -48,15 +47,39 @@ void writeHeader(ByteWriter& w, const Image& img, const EncoderParams& params, d
     w.putFloat(offsets[1]);
 }
 
-// Adaptive models of one channel, shared by all its blocks.
+// Adaptive models of one channel, shared by all its blocks. The models are
+// chosen by a context (what is already known around the symbol), so that each
+// one learns the statistics of one situation.
 struct ChannelModel
 {
-    AdaptiveRice dc;                    // DC difference to the previous block
-    AdaptiveRice last;                  // position of the last non-zero AC coefficient
-    std::vector<AdaptiveRice> ac;       // one model per position of the zigzag scan
-    int32_t previousDc = 0;
+    static const int DC_CONTEXTS = 4;
+    static const int LAST_CONTEXTS = 3;
 
-    explicit ChannelModel(int coefficients) : ac(size_t(coefficients)) {}
+    BitModel dcZero[DC_CONTEXTS];           // DC prediction residual: zero? [activity]
+    IntegerModel dcMagnitude[DC_CONTEXTS];  // |residual| - 1 [activity]
+    int lastBits = 0;                       // n * n = 2^lastBits
+    std::vector<BitModel> last[LAST_CONTEXTS];  // position of the last non-zero AC coefficient
+    std::vector<BitModel> significant;      // is the coefficient non-zero? [position][context]
+    std::vector<BitModel> greaterThanOne;   // is |coefficient| > 1? [position]
+    std::vector<IntegerModel> remainder;    // |coefficient| - 2 [position]
+
+    // DC and last of the blocks of the row above and of this row, by block column:
+    // [bx - 1] is already the block on the left, [bx] is still the block above.
+    std::vector<int32_t> dcRow;
+    std::vector<int> lastRow;
+    int32_t dcAboveLeft = 0;
+    bool firstRow = true;
+
+    ChannelModel(int coefficients, int blocksPerRow)
+        : significant(size_t(coefficients) * 3), greaterThanOne(size_t(coefficients)),
+          remainder(size_t(coefficients)), dcRow(size_t(blocksPerRow), 0),
+          lastRow(size_t(blocksPerRow), 0)
+    {
+        while ((1 << lastBits) < coefficients)
+            lastBits++;
+        for (std::vector<BitModel>& tree : last)
+            tree.resize(size_t(1) << lastBits);
+    }
 };
 
 using Histogram = std::map<uint32_t, uint64_t>;
@@ -66,14 +89,14 @@ using Histogram = std::map<uint32_t, uint64_t>;
 struct ChannelStats
 {
     enum Kind { DC, LAST, AC_ZERO, AC_NONZERO, KINDS };
-    uint64_t bits[KINDS] = {};
+    double bits[KINDS] = {};
     uint64_t count[KINDS] = {};
     Histogram dc, last;
     std::vector<Histogram> ac;          // one per position of the zigzag scan
 
     explicit ChannelStats(int coefficients) : ac(size_t(coefficients)) {}
 
-    void record(Kind kind, size_t size, Histogram& histogram, uint32_t symbol)
+    void record(Kind kind, double size, Histogram& histogram, uint32_t symbol)
     {
         bits[kind] += size;
         count[kind]++;
@@ -96,48 +119,120 @@ double entropyBits(const Histogram& histogram)
     return bits;
 }
 
-// q: the quantized coefficients of one block, in zigzag order.
-// stats: if not null, records the size of every symbol written.
-void encodeBlock(BitWriter& bits, ChannelModel& m, const std::vector<int32_t>& q,
-                 ChannelStats* stats)
+// MED predictor (as in JPEG-LS): the DC of a block from the DC of the blocks on
+// the left (a), above (b) and above-left (c). It picks min(a, b) or max(a, b) when
+// c suggests an edge, and a + b - c (a plane) otherwise.
+int32_t predictDc(int32_t a, int32_t b, int32_t c)
 {
-    // DC: neighbouring blocks have similar means, so code the difference.
-    const uint32_t dc = zigzagEncode(q[0] - m.previousDc);
-    size_t start = bits.bitCount();
-    m.dc.encode(bits, dc);
-    m.previousDc = q[0];
-    if (stats)
-        stats->record(ChannelStats::DC, bits.bitCount() - start, stats->dc, dc);
+    if (c >= std::max(a, b))
+        return std::min(a, b);
+    if (c <= std::min(a, b))
+        return std::max(a, b);
+    return a + b - c;
+}
 
-    // Everything after the last non-zero coefficient is zero and is not coded.
+// Codes (encoder) or decodes (decoder) one block; see EncodingCoder in arith.hpp.
+// q: the quantized coefficients in zigzag order (decoder: the result).
+// bx: the column of the block. stats: if not null (encoder), records the size of
+// every symbol.
+template <class Coder>
+void codeBlock(Coder& c, ChannelModel& m, std::vector<int32_t>& q, int bx, ChannelStats* stats)
+{
+    const int n2 = int(q.size());
+
+    // DC: predicted from the neighbouring blocks; the residual is coded. Its
+    // context is the activity around the block: in flat areas (neighbours with
+    // equal DC) the residual is usually 0, near edges it is larger.
+    const int32_t above = m.dcRow[size_t(bx)];
+    int32_t prediction = 0;
+    int context = 0;
+    if (m.firstRow)
+        prediction = bx > 0 ? m.dcRow[size_t(bx) - 1] : 0;
+    else if (bx == 0)
+        prediction = above;
+    else
+    {
+        const int32_t left = m.dcRow[size_t(bx) - 1];
+        prediction = predictDc(left, above, m.dcAboveLeft);
+        const int32_t activity = std::abs(left - m.dcAboveLeft) + std::abs(above - m.dcAboveLeft);
+        context = activity == 0 ? 0 : activity <= 2 ? 1 : activity <= 6 ? 2 : 3;
+    }
+
+    double start = c.cost();
+    const int32_t residual = q[0] - prediction;
+    int32_t r = 0;
+    if (c.bit(residual != 0, m.dcZero[context]))
+    {
+        const int negative = c.direct(residual < 0);
+        r = int32_t(std::min<uint32_t>(codeInteger(c, m.dcMagnitude[context],
+                                                   uint32_t(std::abs(residual)) - 1),
+                                       1u << 30)) + 1;
+        if (negative)
+            r = -r;
+    }
+    q[0] = prediction + r;
+    if (stats)
+        stats->record(ChannelStats::DC, c.cost() - start, stats->dc, zigzagEncode(r));
+
+    m.dcAboveLeft = above;
+    m.dcRow[size_t(bx)] = q[0];
+    if (bx + 1 == int(m.dcRow.size()))
+        m.firstRow = false;
+
+    // Position of the last non-zero coefficient; everything after it is zero.
+    // Context: how many of the blocks on the left and above have AC coefficients
+    // (blocks with only the DC tend to come together, in flat areas).
     int last = 0;
-    for (int i = int(q.size()) - 1; i > 0; i--)
-        if (q[i] != 0)
+    for (int i = n2 - 1; i > 0; i--)
+        if (q[size_t(i)] != 0)
         {
             last = i;
             break;
         }
-    start = bits.bitCount();
-    m.last.encode(bits, uint32_t(last));
+    const int neighbours = (bx > 0 && m.lastRow[size_t(bx) - 1] > 0) + (m.lastRow[size_t(bx)] > 0);
+    start = c.cost();
+    last = codeTree(c, m.last[neighbours], m.lastBits, last);
+    m.lastRow[size_t(bx)] = last;
     if (stats)
-        stats->record(ChannelStats::LAST, bits.bitCount() - start, stats->last, uint32_t(last));
+        stats->record(ChannelStats::LAST, c.cost() - start, stats->last, uint32_t(last));
 
-    for (int i = 1; i <= last; i++)
+    for (int i = 1; i < n2; i++)
     {
-        const uint32_t value = zigzagEncode(q[i]);
-        start = bits.bitCount();
-        m.ac[i].encode(bits, value);
+        if (i > last)
+        {
+            q[size_t(i)] = 0;
+            continue;
+        }
+        start = c.cost();
+        // Context: how many of the two previous coefficients are non-zero.
+        context = (q[size_t(i) - 1] != 0) + (i >= 2 && q[size_t(i) - 2] != 0);
+        int32_t value = 0;
+        // The last coefficient is non-zero by definition, so its flag is not coded.
+        if (i == last || c.bit(q[size_t(i)] != 0, m.significant[size_t(i) * 3 + size_t(context)]))
+        {
+            const int negative = c.direct(q[size_t(i)] < 0);
+            const uint32_t magnitude = uint32_t(std::abs(q[size_t(i)]));
+            value = 1;
+            if (c.bit(magnitude > 1, m.greaterThanOne[size_t(i)]))
+                value = int32_t(std::min<uint32_t>(codeInteger(c, m.remainder[size_t(i)], magnitude - 2),
+                                                   1u << 30)) + 2;
+            if (negative)
+                value = -value;
+        }
+        q[size_t(i)] = value;
         if (stats)
-            stats->record(q[i] == 0 ? ChannelStats::AC_ZERO : ChannelStats::AC_NONZERO,
-                          bits.bitCount() - start, stats->ac[i], value);
+            stats->record(value == 0 ? ChannelStats::AC_ZERO : ChannelStats::AC_NONZERO,
+                          c.cost() - start, stats->ac[size_t(i)], zigzagEncode(value));
     }
 }
 
 // Prints the --stats report: bits of each kind of symbol over all channels, the
-// entropy of the same symbols, and how many bits an ideal coder would save.
+// entropy of the same symbols, and how many bits an ideal coder of each symbol
+// type would save (negative: the context models do better than order 0).
 void printStats(const std::vector<ChannelStats>& channels)
 {
-    uint64_t bits[ChannelStats::KINDS] = {}, count[ChannelStats::KINDS] = {};
+    double bits[ChannelStats::KINDS] = {};
+    uint64_t count[ChannelStats::KINDS] = {};
     uint64_t empty = 0;                 // blocks with only the DC coefficient
     double dc = 0, last = 0, ac = 0;
     for (const ChannelStats& s : channels)
@@ -157,33 +252,18 @@ void printStats(const std::vector<ChannelStats>& channels)
             ac += entropyBits(h);
     }
 
-    const uint64_t total = bits[0] + bits[1] + bits[2] + bits[3];
+    const double total = bits[0] + bits[1] + bits[2] + bits[3];
     const double entropy = dc + last + ac;
 
-    std::printf("bits: dc %llu last %llu ac_zero %llu ac_nonzero %llu total %llu\n",
-                (unsigned long long)bits[ChannelStats::DC], (unsigned long long)bits[ChannelStats::LAST],
-                (unsigned long long)bits[ChannelStats::AC_ZERO],
-                (unsigned long long)bits[ChannelStats::AC_NONZERO], (unsigned long long)total);
-    std::printf("entropy: dc %.0f last %.0f ac %.0f total %.0f (an ideal coder saves %.1f%%)\n",
-                dc, last, ac, entropy, total > 0 ? 100.0 * (1 - entropy / double(total)) : 0.0);
+    std::printf("bits: dc %.0f last %.0f ac_zero %.0f ac_nonzero %.0f total %.0f\n",
+                bits[ChannelStats::DC], bits[ChannelStats::LAST], bits[ChannelStats::AC_ZERO],
+                bits[ChannelStats::AC_NONZERO], total);
+    std::printf("entropy: dc %.0f last %.0f ac %.0f total %.0f (an ideal order-0 coder saves %.1f%%)\n",
+                dc, last, ac, entropy, total > 0 ? 100.0 * (1 - entropy / total) : 0.0);
     std::printf("symbols: blocks %llu empty %llu ac_zero %llu ac_nonzero %llu\n",
                 (unsigned long long)count[ChannelStats::LAST], (unsigned long long)empty,
                 (unsigned long long)count[ChannelStats::AC_ZERO],
                 (unsigned long long)count[ChannelStats::AC_NONZERO]);
-}
-
-bool decodeBlock(BitReader& bits, ChannelModel& m, std::vector<int32_t>& q)
-{
-    q[0] = m.previousDc + zigzagDecode(m.dc.decode(bits));
-    m.previousDc = q[0];
-
-    const uint32_t last = m.last.decode(bits);
-    if (last >= q.size())
-        return false;
-
-    for (uint32_t i = 1; i < q.size(); i++)
-        q[i] = i <= last ? zigzagDecode(m.ac[i].decode(bits)) : 0;
-    return bits.ok();
 }
 
 // Deadzone quantization of the AC coefficients:  |i| = floor(|X| / step + rounding).
@@ -326,10 +406,12 @@ bool encodeImage(const Image& img, const EncoderParams& params,
     std::vector<std::vector<double>> blocks(L.channels, std::vector<double>(size_t(n) * n));
     std::vector<double> coef(size_t(n) * n);
     std::vector<int32_t> q(size_t(n) * n);
-    std::vector<ChannelModel> models(L.channels, ChannelModel(n * n));
+    std::vector<ChannelModel> models(L.channels, ChannelModel(n * n, (L.width + n - 1) / n));
     CentroidStats stats;
     std::vector<ChannelStats> symbolStats(params.stats ? L.channels : 0, ChannelStats(n * n));
-    BitWriter bits;
+    ArithEncoder encoder;
+    encoder.counting = params.stats;
+    EncodingCoder coder(encoder);
 
     // Block by block; inside each block, channel by channel.
     for (int by = 0; by < L.height; by += n)
@@ -341,10 +423,10 @@ bool encodeImage(const Image& img, const EncoderParams& params,
             {
                 dct.forward(blocks[c].data(), coef.data());
                 quantizeBlock(coef, scan, step, params.rounding, q, stats);
-                encodeBlock(bits, models[c], q, params.stats ? &symbolStats[c] : nullptr);
+                codeBlock(coder, models[c], q, bx / n, params.stats ? &symbolStats[c] : nullptr);
             }
         }
-    bits.flush();
+    encoder.flush();
 
     // Reconstruction offsets, or 0 (decode at i * step) if disabled.
     float offsets[2] = {0, 0};
@@ -359,7 +441,7 @@ bool encodeImage(const Image& img, const EncoderParams& params,
 
     ByteWriter out;
     writeHeader(out, img, params, step, color ? FLAG_COLOR_TRANSFORM : 0, offsets);
-    out.bytes.insert(out.bytes.end(), bits.bytes.begin(), bits.bytes.end());
+    out.bytes.insert(out.bytes.end(), encoder.bytes.begin(), encoder.bytes.end());
 
     if (!writeFile(filename, out.bytes))
     {
@@ -419,8 +501,9 @@ bool decodeImage(const std::string& filename, Image& img, std::string& error)
     std::vector<std::vector<double>> blocks(L.channels, std::vector<double>(size_t(n) * n));
     std::vector<double> coef(size_t(n) * n);
     std::vector<int32_t> q(size_t(n) * n);
-    std::vector<ChannelModel> models(L.channels, ChannelModel(n * n));
-    BitReader bits(r.position(), r.remaining());
+    std::vector<ChannelModel> models(L.channels, ChannelModel(n * n, (L.width + n - 1) / n));
+    ArithDecoder decoder(r.position(), r.remaining());
+    DecodingCoder coder(decoder);
     img.samples.assign(img.sampleCount(), 0);
 
     for (int by = 0; by < L.height; by += n)
@@ -428,7 +511,8 @@ bool decodeImage(const std::string& filename, Image& img, std::string& error)
         {
             for (int c = 0; c < L.channels; c++)
             {
-                if (!decodeBlock(bits, models[c], q))
+                codeBlock(coder, models[c], q, bx / n, nullptr);
+                if (!decoder.ok())
                 {
                     error = filename + " is truncated or corrupted";
                     return false;
