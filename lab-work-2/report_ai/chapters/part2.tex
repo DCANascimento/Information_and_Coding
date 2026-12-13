@@ -1,2 +1,98 @@
+% Compile as a chapter from main.tex or as a standalone Part II report.
+\ifdefined\chapter
+\def\parttwofinish{}
+\else
+\documentclass[11pt,a4paper]{report}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[british]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\setcounter{chapter}{1}
+\begin{document}
+\def\parttwofinish{\end{document}}
+\fi
+
+\begingroup
+\setlist{itemsep=2pt, topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
 \chapter{Part II}
 
+{\LARGE\bfseries Part 2 -- Lossless Image Codec}
+
+\section*{Question 4}
+
+We began with brief research into how lossless image codecs are built, especially those known for exact compatibility and fast processing, such as \textbf{JPEG-LS} and \textbf{JPEG XL}, to learn what implementations they use and which ideas could suit ours, aiming for the best possible performance. We decided to share the following features with each:
+
+\begin{enumerate}
+  \item \textbf{JPEG-LS:} MED predictor, local contexts and adaptive Rice coding.
+  \item \textbf{JPEG XL:} neighbouring-pixel prediction, contexts and reversible colour transform.
+\end{enumerate}
+
+\textbf{After drawing ideas from these implementations, we asked the AI to help generate and integrate the files for the codec's development.}
+
+We gave the AI our requirements: the assignment's specification, the programming language (C++) and the features we wanted to share with the JPEG codecs. We then checked the codec's performance and iterated, asking what could improve any requirement not yet met and reviewing the AI's explanation to decide whether it was worth adding.
+
+\section*{Question 5}
+
+\textbf{To solve this question, the AI proposed automating a repeatable cycle:} run each compressor on the same image set used to test our codec, decode the results, measure size, time and memory, repeat the operations and summarise the values per format. For this, we installed the following codecs and general-purpose compressors on the PC: JPEG-LS (CharLS), JPEG XL (libjxl), zstd, xz/LZMA2, gzip and bzip2, seven programs in total.
+
+We analysed 53 images: 7 PGM, 35 PPM, 7 RAW (8-bit) and 4 RAW (16-bit). Each file was compressed and decompressed three times, giving 159 compressions and 159 decompressions per program, i.e.\ 318 runs per program ($2 \times 159$), and 2226 measured runs in total ($7 \times 318$).
+
+The AI carried out the following steps:
+
+\begin{enumerate}
+  \item \textbf{Input preparation:} for JPEG-LS and JPEG XL, RAW files were converted to temporary PGMs, outside the timed interval.
+  \item \textbf{Compression and decompression:} each operation repeated three times per image and program.
+  \item \textbf{Sizes and rates:} recorded original size $O$ and compressed size $C$ in bytes, then calculated:
+  \[
+  \begin{aligned}
+  \text{ratio} &= O/C, \\
+  \text{savings} &= 100(1-C/O)\%, \\
+  \text{bpp} &= 8C/(W \times H).
+  \end{aligned}
+  \]
+  Here, $W$ and $H$ are the image width and height in pixels.
+  \item \textbf{Timing:} a monotonic clock around each process, recording compression and decompression separately.
+  \item \textbf{Memory measurement:} processes run under GNU \texttt{time}, using \texttt{\%M} to get peak resident set size (RSS) in KiB, then converted to MiB.
+  \item \textbf{Averages and output validation:} mean of the repetitions for each file, then the arithmetic mean over each format's files. Reconstructions were compared byte by byte when the format was preserved.
+\end{enumerate}
+
+\subsection*{Version and output checks}
+
+In this final step, the AI's criterion depended on the codec type:
+
+\begin{itemize}
+  \item Developed codec and general-purpose compressors: output compared byte by byte with the input.
+  \item JPEG-LS and JPEG XL on PGM/PPM: dimensions, channels and raster compared, since the header may change.
+  \item JPEG-LS and JPEG XL on RAW: decoded samples compared with the RAW bytes, excluding the temporary header.
+\end{itemize}
+
+\subsection*{Environment and settings}
+
+Measurements ran on Ubuntu 26.04.1 LTS, on an Intel Core i7-8550U with 4 physical cores and 14 GiB of memory. Results apply to this environment only.
+
+\medskip
+\noindent
+\begin{tabular}{@{}p{3.6cm}p{4.4cm}p{6.6cm}@{}}
+\toprule
+\textbf{Program} & \textbf{Version} & \textbf{Main configuration} \\
+\midrule
+Developed codec  & commit f3ea3c2 & PPM: 3 workers; PGM/RAW: 1 pass \\
+JPEG-LS (CharLS) & 3.0.0, commit 71019a6 & NEAR=0; no colour transform \\
+JPEG XL (libjxl) & 0.11.1 & distance 0; effort 7; no multithreading \\
+zstd             & 1.5.7 & level 3; single thread \\
+xz / LZMA2       & 5.8.3 & level 6; single thread \\
+gzip             & 1.14  & level 6; no name/date \\
+bzip2            & 1.0.8 & level 9 \\
+\bottomrule
+\end{tabular}
+
+\endgroup
+\parttwofinish

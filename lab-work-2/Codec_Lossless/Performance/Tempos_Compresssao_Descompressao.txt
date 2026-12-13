@@ -1,29 +1,47 @@
 COMPRESSÃO
-tempo PGM:
-tempo PPM: 
-tempo RAW8: 
-tempo RAW16: 
+(7) tempo PGM: 0.357394 s
+(35) tempo PPM: 2.405371 s
+(7) tempo RAW8: 0.362688 s
+(4) tempo RAW16: 0.874202 s
 
-Tempo Total: 
+(53) Tempo Total: 3.999655 s
 
 DESCOMPRESSÃO
-tempo PGM: 
-tempo PPM: 
-tempo RAW8: 
-tempo RAW16: 
+(7) tempo PGM: 0.232561 s
+(35) tempo PPM: 1.916509 s
+(7) tempo RAW8: 0.333815 s
+(4) tempo RAW16: 0.848987 s
 
-Tempo Total: 
+(53) Tempo Total: 3.331872 s
 
 ----------------
 
 Taxas de redução
-média PGM: 
-média PPM: 
-média RAW8: 
-média RAW16: 
+média PGM: 49.6281%
+média PPM: 47.7640%
+média RAW8: 39.5046%
+média RAW16: 53.4174%
 
-Taxa de redução média total:
+Taxa de redução média total: 47.5785%
 
+----------------
 
-Por atualizar
+USO DE MEMÓRIA (pico RSS) - Feito por IA
+Medição separada realizada com o executável ./img e /usr/bin/time (%M).
+Cada valor médio é a média aritmética do pico RSS de cada ficheiro do formato.
+O máximo entre ficheiros é indicado entre parênteses. Valores em MiB (KiB/1024).
+Foi feita uma execução por ficheiro.
+
+COMPRESSÃO
+(7) média PGM: 4.430 MiB (máximo: 4.500 MiB)
+(35) média PPM: 4.463 MiB (máximo: 4.582 MiB)
+(7) média RAW8: 4.434 MiB (máximo: 4.508 MiB)
+(4) média RAW16: 4.483 MiB (máximo: 4.508 MiB)
+
+DESCOMPRESSÃO
+(7) média PGM: 4.435 MiB (máximo: 4.508 MiB)
+(35) média PPM: 4.433 MiB (máximo: 4.613 MiB)
+(7) média RAW8: 4.435 MiB (máximo: 4.500 MiB)
+(4) média RAW16: 4.397 MiB (máximo: 4.434 MiB)
+
 
