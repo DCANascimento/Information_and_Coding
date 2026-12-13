@@ -10,9 +10,13 @@ Reference: results/rd/v1.csv   (PSNR range 25-50 dB)
 | results/rd/v3.csv | all (19) | -16.95 | +1.584 |
 | results/rd/v3.csv | ppm (12) | -23.12 | +2.211 |
 | results/rd/v3.csv | pgm (7) | -6.39 | +0.510 |
+| results/rd/v4.csv | all (19) | -35.22 | +3.325 |
+| results/rd/v4.csv | ppm (12) | -38.66 | +3.722 |
+| results/rd/v4.csv | pgm (7) | -29.32 | +2.645 |
 
 | codec | runs | enc (ms) | dec (ms) | enc mem (MB) | dec mem (MB) | peak enc / dec (MB) |
 |---|---:|---:|---:|---:|---:|---:|
 | v1 | 228 | 17.4 | 19.4 | 6.0 | 5.9 | 11.7 / 10.5 |
 | v2 | 228 | 19.0 | 19.2 | 6.0 | 5.9 | 11.4 / 10.5 |
 | v3 | 228 | 17.8 | 20.4 | 6.0 | 5.9 | 11.1 / 10.5 |
+| v4 | 228 | 24.6 | 24.4 | 6.0 | 5.9 | 11.0 / 10.4 |
