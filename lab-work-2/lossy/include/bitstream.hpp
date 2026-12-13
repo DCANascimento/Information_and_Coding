@@ -63,6 +63,9 @@ public:
         }
     }
 
+    // Number of bits written so far.
+    size_t bitCount() const { return bytes.size() * 8 + size_t(bits_); }
+
     // Pads the last byte with zeros.
     void flush()
     {

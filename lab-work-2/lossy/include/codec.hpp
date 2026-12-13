@@ -11,6 +11,7 @@ struct EncoderParams
     double rounding = 0.3;       // AC index = floor(|X| / step + rounding); < 0.5 = deadzone
     bool centroid = true;        // decode at the centroid of each interval
     bool verbose = false;
+    bool stats = false;          // print where the bits go and the entropy of the symbols
 };
 
 // Quantization step for a quality (1..100), in units of the image samples.

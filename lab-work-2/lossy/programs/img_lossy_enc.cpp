@@ -21,7 +21,9 @@ int usage()
                  "  -v  print size, bits per pixel and time\n"
                  "  --no-color  PPM: code R, G, B instead of the colour transformed channels\n"
                  "  -z r  quantizer rounding, 0..0.5 (0.5 = round to nearest, no deadzone)\n"
-                 "  --no-centroid  decode at the middle of each interval\n");    return 1;
+                 "  --no-centroid  decode at the middle of each interval\n"
+                 "  --stats  print the bits spent on each kind of symbol and their entropy\n");
+    return 1;             
 }
 
 int badOption(const char* option)
@@ -67,6 +69,8 @@ int main(int argc, char** argv)
         }
         else if (arg == "--no-centroid")
             params.centroid = false;
+        else if (arg == "--stats")
+            params.stats = true;
         else if (arg.size() > 1 && arg[0] == '-')
             return badOption(argv[i]);
         else

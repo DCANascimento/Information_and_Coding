@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <vector>
 
 namespace
@@ -58,12 +59,55 @@ struct ChannelModel
     explicit ChannelModel(int coefficients) : ac(size_t(coefficients)) {}
 };
 
+using Histogram = std::map<uint32_t, uint64_t>;
+
+// For --stats: the bits spent on each kind of symbol of one channel, and the
+// histograms of the symbols, to compare the bits with their entropy.
+struct ChannelStats
+{
+    enum Kind { DC, LAST, AC_ZERO, AC_NONZERO, KINDS };
+    uint64_t bits[KINDS] = {};
+    uint64_t count[KINDS] = {};
+    Histogram dc, last;
+    std::vector<Histogram> ac;          // one per position of the zigzag scan
+
+    explicit ChannelStats(int coefficients) : ac(size_t(coefficients)) {}
+
+    void record(Kind kind, size_t size, Histogram& histogram, uint32_t symbol)
+    {
+        bits[kind] += size;
+        count[kind]++;
+        histogram[symbol]++;
+    }
+};
+
+// Empirical (order-0) entropy of the symbols of a histogram, in bits for all of
+// them: the sum of -count * log2(count / total). An ideal coder that knew these
+// frequencies would need this many bits.
+double entropyBits(const Histogram& histogram)
+{
+    uint64_t total = 0;
+    for (const auto& entry : histogram)
+        total += entry.second;
+
+    double bits = 0;
+    for (const auto& entry : histogram)
+        bits -= double(entry.second) * std::log2(double(entry.second) / double(total));
+    return bits;
+}
+
 // q: the quantized coefficients of one block, in zigzag order.
-void encodeBlock(BitWriter& bits, ChannelModel& m, const std::vector<int32_t>& q)
+// stats: if not null, records the size of every symbol written.
+void encodeBlock(BitWriter& bits, ChannelModel& m, const std::vector<int32_t>& q,
+                 ChannelStats* stats)
 {
     // DC: neighbouring blocks have similar means, so code the difference.
-    m.dc.encode(bits, zigzagEncode(q[0] - m.previousDc));
+    const uint32_t dc = zigzagEncode(q[0] - m.previousDc);
+    size_t start = bits.bitCount();
+    m.dc.encode(bits, dc);
     m.previousDc = q[0];
+    if (stats)
+        stats->record(ChannelStats::DC, bits.bitCount() - start, stats->dc, dc);
 
     // Everything after the last non-zero coefficient is zero and is not coded.
     int last = 0;
@@ -73,10 +117,59 @@ void encodeBlock(BitWriter& bits, ChannelModel& m, const std::vector<int32_t>& q
             last = i;
             break;
         }
+    start = bits.bitCount();
     m.last.encode(bits, uint32_t(last));
+    if (stats)
+        stats->record(ChannelStats::LAST, bits.bitCount() - start, stats->last, uint32_t(last));
 
     for (int i = 1; i <= last; i++)
-        m.ac[i].encode(bits, zigzagEncode(q[i]));
+    {
+        const uint32_t value = zigzagEncode(q[i]);
+        start = bits.bitCount();
+        m.ac[i].encode(bits, value);
+        if (stats)
+            stats->record(q[i] == 0 ? ChannelStats::AC_ZERO : ChannelStats::AC_NONZERO,
+                          bits.bitCount() - start, stats->ac[i], value);
+    }
+}
+
+// Prints the --stats report: bits of each kind of symbol over all channels, the
+// entropy of the same symbols, and how many bits an ideal coder would save.
+void printStats(const std::vector<ChannelStats>& channels)
+{
+    uint64_t bits[ChannelStats::KINDS] = {}, count[ChannelStats::KINDS] = {};
+    uint64_t empty = 0;                 // blocks with only the DC coefficient
+    double dc = 0, last = 0, ac = 0;
+    for (const ChannelStats& s : channels)
+    {
+        const auto zero = s.last.find(0);
+        if (zero != s.last.end())
+            empty += zero->second;
+
+        for (int k = 0; k < ChannelStats::KINDS; k++)
+        {
+            bits[k] += s.bits[k];
+            count[k] += s.count[k];
+        }
+        dc += entropyBits(s.dc);
+        last += entropyBits(s.last);
+        for (const Histogram& h : s.ac)
+            ac += entropyBits(h);
+    }
+
+    const uint64_t total = bits[0] + bits[1] + bits[2] + bits[3];
+    const double entropy = dc + last + ac;
+
+    std::printf("bits: dc %llu last %llu ac_zero %llu ac_nonzero %llu total %llu\n",
+                (unsigned long long)bits[ChannelStats::DC], (unsigned long long)bits[ChannelStats::LAST],
+                (unsigned long long)bits[ChannelStats::AC_ZERO],
+                (unsigned long long)bits[ChannelStats::AC_NONZERO], (unsigned long long)total);
+    std::printf("entropy: dc %.0f last %.0f ac %.0f total %.0f (an ideal coder saves %.1f%%)\n",
+                dc, last, ac, entropy, total > 0 ? 100.0 * (1 - entropy / double(total)) : 0.0);
+    std::printf("symbols: blocks %llu empty %llu ac_zero %llu ac_nonzero %llu\n",
+                (unsigned long long)count[ChannelStats::LAST], (unsigned long long)empty,
+                (unsigned long long)count[ChannelStats::AC_ZERO],
+                (unsigned long long)count[ChannelStats::AC_NONZERO]);
 }
 
 bool decodeBlock(BitReader& bits, ChannelModel& m, std::vector<int32_t>& q)
@@ -235,6 +328,7 @@ bool encodeImage(const Image& img, const EncoderParams& params,
     std::vector<int32_t> q(size_t(n) * n);
     std::vector<ChannelModel> models(L.channels, ChannelModel(n * n));
     CentroidStats stats;
+    std::vector<ChannelStats> symbolStats(params.stats ? L.channels : 0, ChannelStats(n * n));
     BitWriter bits;
 
     // Block by block; inside each block, channel by channel.
@@ -247,7 +341,7 @@ bool encodeImage(const Image& img, const EncoderParams& params,
             {
                 dct.forward(blocks[c].data(), coef.data());
                 quantizeBlock(coef, scan, step, params.rounding, q, stats);
-                encodeBlock(bits, models[c], q);
+                encodeBlock(bits, models[c], q, params.stats ? &symbolStats[c] : nullptr);
             }
         }
     bits.flush();
@@ -257,7 +351,8 @@ bool encodeImage(const Image& img, const EncoderParams& params,
     if (params.centroid)
         for (int c = 0; c < 2; c++)
             offsets[c] = stats.offset(c);
-
+    if (params.stats)
+        printStats(symbolStats);
     if (params.verbose)
         std::printf("quantizer: step %.3f, rounding %.2f, offsets %.3f (|i| = 1) %.3f (|i| >= 2)\n",
                     step, params.rounding, offsets[0], offsets[1]);
