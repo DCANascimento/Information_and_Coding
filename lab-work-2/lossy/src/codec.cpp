@@ -16,14 +16,16 @@ namespace
 
 const char* MAGIC = "ICLY";
 
-// Version 4: 8x8 DCT, orthonormal colour transform (PPM), deadzone quantization
-// with centroid reconstruction, context-adaptive binary arithmetic coding.
-const uint8_t VERSION = 4;
+// Version 5: 8x8 DCT, orthonormal colour transform (PPM), deadzone quantization
+// with centroid reconstruction, context-adaptive binary arithmetic coding,
+// deblocking filter in the decoder.
+const uint8_t VERSION = 5;
 
 const int BLOCK = 8;
 
 // Bits of the 'flags' byte of the header.
 const uint8_t FLAG_COLOR_TRANSFORM = 1;
+const uint8_t FLAG_DEBLOCK = 2;
 
 // Header (33 bytes, little-endian):
 //   "ICLY" version format channels bits bigEndian quality maxval(16)
@@ -381,6 +383,60 @@ void storeBlocks(Image& img, const Layout& L, int bx, int by,
             }
         }
 }
+// Deblocking filter, applied to the decoded image across every block edge.
+// Thresholds and the largest correction are fractions of the quantization step:
+// a jump at the edge below ALPHA * step, with both sides smooth (below
+// BETA * step), is taken as a quantization artifact and smoothed; larger jumps
+// are kept as real edges of the image.
+const double DEBLOCK_ALPHA = 0.75;
+const double DEBLOCK_BETA = 0.2;
+const double DEBLOCK_TC = 0.2;
+
+// Filters one edge: p points at the first sample after the edge (q0) and
+// s is the distance between samples across the edge.
+void filterEdge(uint16_t* p, ptrdiff_t s, double alpha, double beta, double tc, double maxval)
+{
+    const double p2 = p[-3 * s], p1 = p[-2 * s], p0 = p[-s];
+    const double q0 = p[0], q1 = p[s], q2 = p[2 * s];
+    if (std::abs(q0 - p0) >= alpha || std::abs(p1 - p0) >= beta || std::abs(q1 - q0) >= beta)
+        return;
+
+    const double delta = std::clamp(((q0 - p0) * 4 + (p1 - q1)) / 8, -tc, tc);
+    double newP1 = p1, newQ1 = q1;
+    if (std::abs(p2 - p0) < beta)
+        newP1 += std::clamp((p2 + (p0 + q0) / 2 - 2 * p1) / 2, -tc, tc);
+    if (std::abs(q2 - q0) < beta)
+        newQ1 += std::clamp((q2 + (p0 + q0) / 2 - 2 * q1) / 2, -tc, tc);
+
+    // The value is limited to 0..maxval first, so + 0.5 rounds it (faster than std::round)
+    auto store = [maxval](uint16_t& sample, double v) {
+        sample = uint16_t(std::clamp(v, 0.0, maxval) + 0.5);
+    };
+    store(p[-2 * s], newP1);
+    store(p[-s], p0 + delta);
+    store(p[0], q0 - delta);
+    store(p[s], newQ1);
+}
+
+void deblock(Image& img, int n, double step)
+{
+    const double alpha = DEBLOCK_ALPHA * step, beta = DEBLOCK_BETA * step;
+    const double tc = DEBLOCK_TC * step, maxval = img.maxval;
+    const int width = int(img.width), height = int(img.height), channels = img.channels;
+    const ptrdiff_t row = ptrdiff_t(width) * channels;
+    uint16_t* samples = img.samples.data();
+
+    // Vertical edges (between blocks side by side), then horizontal edges;
+    // the filter reads 3 samples on each side of the edge.
+    for (int y = 0; y < height; y++)
+        for (int x = n; x + 2 < width; x += n)
+            for (int c = 0; c < channels; c++)
+                filterEdge(samples + y * row + x * channels + c, channels, alpha, beta, tc, maxval);
+    for (int y = n; y + 2 < height; y += n)
+        for (int x = 0; x < width; x++)
+            for (int c = 0; c < channels; c++)
+                filterEdge(samples + y * row + x * channels + c, row, alpha, beta, tc, maxval);
+}
 
 } // namespace
 
@@ -440,7 +496,8 @@ bool encodeImage(const Image& img, const EncoderParams& params,
                     step, params.rounding, offsets[0], offsets[1]);
 
     ByteWriter out;
-    writeHeader(out, img, params, step, color ? FLAG_COLOR_TRANSFORM : 0, offsets);
+    const uint8_t flags = (color ? FLAG_COLOR_TRANSFORM : 0) | (params.deblock ? FLAG_DEBLOCK : 0);
+    writeHeader(out, img, params, step, flags, offsets);
     out.bytes.insert(out.bytes.end(), encoder.bytes.begin(), encoder.bytes.end());
 
     if (!writeFile(filename, out.bytes))
@@ -524,5 +581,9 @@ bool decodeImage(const std::string& filename, Image& img, std::string& error)
 
             storeBlocks(img, L, bx, by, blocks);
         }
+
+    if (flags & FLAG_DEBLOCK)
+        deblock(img, n, step);
+    
     return true;
 }
