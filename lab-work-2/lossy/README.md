@@ -104,21 +104,21 @@ Run the scripts from `lab-work-2/lossy/`; they write their results inside it.
 | `scripts/diagnose.sh` | where the bits go, and the error on the block borders | `results/tables/diagnosis.md` |
 | `scripts/figures.sh` | RD figures and comparison tables from the CSVs | `results/figs/`, `results/tables/` |
 | `scripts/deblock_crop.py out.pdf image` | crop of an image without and with deblocking | `results/figs/` |
+| `scripts/kodak.sh` | validation on the 23 Kodak images | `results/rd/kodak/`, `results/tables/kodak.md` |
+| `scripts/alternatives.sh` | rejected design alternatives (run `kodak.sh` first) | `results/tables/alternatives.md` |
+| `scripts/block_size.py out.pdf` | loss against JPEG 2000 and effect of 16×16 blocks | `results/figs/` |
+| `scripts/versions.sh` | measures v1 to v4 again, from the git history | `results/rd/` |
+| `scripts/conditions.sh` | machine, system and codec versions | `results/tables/conditions.md` |
+| `scripts/run_all.sh` | all of the above | `results/` |
 
 To regenerate all the results:
 
 ```bash
-make
-scripts/rd_curve.sh results/rd/v5_final.csv
-for c in jpeg jpeg444 jpeg2000 jpegxl; do scripts/rd_reference.sh $c results/rd/$c.csv; done
-scripts/estudo-comp.sh
-scripts/diagnose.sh
-scripts/figures.sh
+REPEAT=1 scripts/run_all.sh    # about 17 minutes; without REPEAT, 3 runs of each measurement
 ```
 
-The curves of the earlier versions (`results/rd/v1.csv` … `v4.csv`) were measured with
-those versions of the codec; see the git history. The v4 curve can also be reproduced
-with `--no-deblock`.
+`scripts/versions.sh` builds the earlier versions (v1 to v4) from the git history. The v4
+curve can also be reproduced with `--no-deblock`.
 
 ### Experiment options
 
