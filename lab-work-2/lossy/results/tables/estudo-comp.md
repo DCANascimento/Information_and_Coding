@@ -22,9 +22,9 @@ Reference: results/rd/estudo-comp/baseline.csv   (PSNR range 25-50 dB)
 
 | codec | runs | enc (ms) | dec (ms) | enc mem (MB) | dec mem (MB) | peak enc / dec (MB) |
 |---|---:|---:|---:|---:|---:|---:|
-| baseline | 228 | 24.0 | 25.5 | 6.1 | 6.1 | 11.4 / 10.7 |
-| no-color | 228 | 24.8 | 26.3 | 6.1 | 6.1 | 11.3 / 10.7 |
-| no-deadzone | 228 | 25.1 | 27.1 | 6.1 | 6.1 | 11.4 / 10.7 |
-| no-centroid | 228 | 24.1 | 25.7 | 6.1 | 6.1 | 11.3 / 10.7 |
-| no-deadzone-no-centroid | 228 | 28.5 | 31.1 | 6.1 | 6.1 | 11.1 / 10.6 |
-| no-deblock | 228 | 29.4 | 29.9 | 6.1 | 6.1 | 11.3 / 10.7 |
+| baseline | 228 | 22.6 | 24.6 | 6.0 | 6.0 | 11.2 / 10.6 |
+| no-color | 228 | 23.3 | 24.8 | 6.0 | 6.0 | 11.1 / 10.6 |
+| no-deadzone | 228 | 23.5 | 25.5 | 6.0 | 6.0 | 11.3 / 10.6 |
+| no-centroid | 228 | 22.7 | 24.6 | 6.0 | 6.0 | 11.2 / 10.6 |
+| no-deadzone-no-centroid | 228 | 23.5 | 25.4 | 6.0 | 6.0 | 11.3 / 10.6 |
+| no-deblock | 228 | 22.7 | 23.0 | 6.0 | 6.0 | 11.2 / 10.6 |
