@@ -1,0 +1,190 @@
+--- a/include/arith.hpp
++++ b/include/arith.hpp
+@@ -3,6 +3,7 @@
+ #include <cmath>
+ #include <cstddef>
+ #include <cstdint>
++#include <cstdlib>
+ #include <vector>
+ 
+ // Adaptive binary arithmetic coding (a range coder in the style of LZMA).
+@@ -39,8 +40,9 @@
+         }
+     }
+ 
+-    static const int FAST = 4;
+-    static const int SLOW = 7;
++    // EXPERIMENTS ONLY: see codec.cpp
++    inline static const int FAST = std::getenv("ALT_FAST") ? std::atoi(std::getenv("ALT_FAST")) : 4;
++    inline static const int SLOW = std::getenv("ALT_SLOW") ? std::atoi(std::getenv("ALT_SLOW")) : 7;
+ };
+ 
+ class ArithEncoder
+--- a/include/color.hpp
++++ b/include/color.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <cmath>
++#include <cstdlib>
+ 
+ // Orthonormal colour transform: the rows of the matrix are orthogonal unit
+ // vectors, so the inverse is the transpose and the squared error is the same in
+@@ -19,8 +20,22 @@
+     static constexpr double B = 0.70710678118654752;   // 1 / sqrt(2)
+     static constexpr double C = 0.40824829046386302;   // 1 / sqrt(6)
+ 
++    // EXPERIMENTS ONLY: the YCbCr transform of JPEG (BT.601) instead of ours
++    static bool ycc()
++    {
++        static const bool enabled = std::getenv("ALT_YCBCR") != nullptr;
++        return enabled;
++    }
++
+     static void forward(double r, double g, double b, double& y, double& c1, double& c2)
+     {
++        if (ycc())
++        {
++            y = 0.299 * r + 0.587 * g + 0.114 * b;
++            c1 = (b - y) / 1.772;
++            c2 = (r - y) / 1.402;
++            return;
++        }
+         y = A * (r + g + b);
+         c1 = B * (r - b);
+         c2 = C * (r - 2 * g + b);
+@@ -28,6 +43,13 @@
+ 
+     static void inverse(double y, double c1, double c2, double& r, double& g, double& b)
+     {
++        if (ycc())
++        {
++            r = y + 1.402 * c2;
++            b = y + 1.772 * c1;
++            g = (y - 0.299 * r - 0.114 * b) / 0.587;
++            return;
++        }
+         r = A * y + B * c1 + C * c2;
+         g = A * y - 2 * C * c2;
+         b = A * y - B * c1 + C * c2;
+--- a/src/codec.cpp
++++ b/src/codec.cpp
+@@ -8,6 +8,7 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdio>
++#include <cstdlib>
+ #include <map>
+ #include <vector>
+ 
+@@ -21,7 +22,18 @@
+ // deblocking filter in the decoder.
+ const uint8_t VERSION = 5;
+ 
+-const int BLOCK = 8;
++// EXPERIMENTS ONLY: design alternatives, chosen by environment variables that the
++// encoder and the decoder must both see (they are not written in the file).
++double alternative(const char* name, double standard)
++{
++    const char* value = std::getenv(name);
++    return value ? std::atof(value) : standard;
++}
++const int BLOCK = int(alternative("ALT_BLOCK", 8));             // 4, 8 or 16
++const double CHROMA = alternative("ALT_CHROMA", 1);             // C1 and C2: step x this
++const bool MED = alternative("ALT_MED", 1) != 0;                // 0: DC predicted from the left
++const bool CONTEXTS = alternative("ALT_CONTEXTS", 1) != 0;      // 0: no DC, last and zero contexts
++const bool NEIGHBOURS = alternative("ALT_NEIGHBOURS", 0) != 0;  // 1: extra contexts (see codeBlock)
+ 
+ // Bits of the 'flags' byte of the header.
+ const uint8_t FLAG_COLOR_TRANSFORM = 1;
+@@ -69,13 +81,14 @@
+     // [bx - 1] is already the block on the left, [bx] is still the block above.
+     std::vector<int32_t> dcRow;
+     std::vector<int> lastRow;
++    std::vector<uint8_t> nonZero;   // like lastRow, for each coefficient: is it non-zero?
+     int32_t dcAboveLeft = 0;
+     bool firstRow = true;
+ 
+     ChannelModel(int coefficients, int blocksPerRow)
+-        : significant(size_t(coefficients) * 3), greaterThanOne(size_t(coefficients)),
++        : significant(size_t(coefficients) * 9), greaterThanOne(size_t(coefficients) * 3),
+           remainder(size_t(coefficients)), dcRow(size_t(blocksPerRow), 0),
+-          lastRow(size_t(blocksPerRow), 0)
++          lastRow(size_t(blocksPerRow), 0), nonZero(size_t(blocksPerRow) * size_t(coefficients))
+     {
+         while ((1 << lastBits) < coefficients)
+             lastBits++;
+@@ -155,9 +168,9 @@
+     else
+     {
+         const int32_t left = m.dcRow[size_t(bx) - 1];
+-        prediction = predictDc(left, above, m.dcAboveLeft);
++        prediction = MED ? predictDc(left, above, m.dcAboveLeft) : left;
+         const int32_t activity = std::abs(left - m.dcAboveLeft) + std::abs(above - m.dcAboveLeft);
+-        context = activity == 0 ? 0 : activity <= 2 ? 1 : activity <= 6 ? 2 : 3;
++        context = !CONTEXTS ? 0 : activity == 0 ? 0 : activity <= 2 ? 1 : activity <= 6 ? 2 : 3;
+     }
+ 
+     double start = c.cost();
+@@ -191,7 +204,7 @@
+             last = i;
+             break;
+         }
+-    const int neighbours = (bx > 0 && m.lastRow[size_t(bx) - 1] > 0) + (m.lastRow[size_t(bx)] > 0);
++    const int neighbours = !CONTEXTS ? 0 : (bx > 0 && m.lastRow[size_t(bx) - 1] > 0) + (m.lastRow[size_t(bx)] > 0);
+     start = c.cost();
+     last = codeTree(c, m.last[neighbours], m.lastBits, last);
+     m.lastRow[size_t(bx)] = last;
+@@ -203,25 +216,31 @@
+         if (i > last)
+         {
+             q[size_t(i)] = 0;
++            m.nonZero[size_t(bx) * size_t(n2) + size_t(i)] = 0;
+             continue;
+         }
+         start = c.cost();
+         // Context: how many of the two previous coefficients are non-zero.
+-        context = (q[size_t(i) - 1] != 0) + (i >= 2 && q[size_t(i) - 2] != 0);
++        context = !CONTEXTS ? 0 : (q[size_t(i) - 1] != 0) + (i >= 2 && q[size_t(i) - 2] != 0);
++        // ALT_NEIGHBOURS: also how many of the left and above blocks have a non-zero
++        // coefficient in this position, and the context for "greater than one".
++        const size_t here = size_t(bx) * size_t(n2) + size_t(i);
++        const int around = NEIGHBOURS ? m.nonZero[here] + (bx > 0 ? m.nonZero[here - size_t(n2)] : 0) : 0;
+         int32_t value = 0;
+         // The last coefficient is non-zero by definition, so its flag is not coded.
+-        if (i == last || c.bit(q[size_t(i)] != 0, m.significant[size_t(i) * 3 + size_t(context)]))
++        if (i == last || c.bit(q[size_t(i)] != 0, m.significant[(size_t(i) * 3 + size_t(context)) * 3 + size_t(around)]))
+         {
+             const int negative = c.direct(q[size_t(i)] < 0);
+             const uint32_t magnitude = uint32_t(std::abs(q[size_t(i)]));
+             value = 1;
+-            if (c.bit(magnitude > 1, m.greaterThanOne[size_t(i)]))
++            if (c.bit(magnitude > 1, m.greaterThanOne[size_t(i) * 3 + size_t(NEIGHBOURS ? context : 0)]))
+                 value = int32_t(std::min<uint32_t>(codeInteger(c, m.remainder[size_t(i)], magnitude - 2),
+                                                    1u << 30)) + 2;
+             if (negative)
+                 value = -value;
+         }
+         q[size_t(i)] = value;
++        m.nonZero[here] = value != 0;
+         if (stats)
+             stats->record(value == 0 ? ChannelStats::AC_ZERO : ChannelStats::AC_NONZERO,
+                           c.cost() - start, stats->ac[size_t(i)], zigzagEncode(value));
+@@ -478,7 +497,7 @@
+             for (int c = 0; c < L.channels; c++)
+             {
+                 dct.forward(blocks[c].data(), coef.data());
+-                quantizeBlock(coef, scan, step, params.rounding, q, stats);
++                quantizeBlock(coef, scan, c > 0 ? step * CHROMA : step, params.rounding, q, stats);
+                 codeBlock(coder, models[c], q, bx / n, params.stats ? &symbolStats[c] : nullptr);
+             }
+         }
+@@ -575,7 +594,7 @@
+                     return false;
+                 }
+ 
+-                dequantizeBlock(q, scan, step, offsets, coef);
++                dequantizeBlock(q, scan, c > 0 ? step * CHROMA : step, offsets, coef);
+                 dct.inverse(coef.data(), blocks[c].data());
+             }
+ 
