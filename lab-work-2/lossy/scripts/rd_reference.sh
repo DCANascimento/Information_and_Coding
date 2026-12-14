@@ -12,9 +12,11 @@
 # Environment variables (optional):
 #   PARAMS  codec parameters to test (default: a range from about 23 to 50+ dB)
 #   IMAGES  PGM/PPM images to use (default: all of imgs-pgm8 and imgs-ppm)
+#   REPEAT  runs of each measurement; the fastest is kept (default: 1)
 # All codecs run single-threaded, like ours, so the times are comparable.
 set -eu
 cd "$(dirname "$0")/.."
+source scripts/measure.sh
 
 if [[ $# -ne 2 ]]; then
     echo "usage: $0 jpeg|jpeg444|jpeg2000|jpegxl output.csv" >&2
@@ -37,10 +39,6 @@ OUT=out/rd
 mkdir -p "$OUT" "$(dirname "$csv")"
 
 echo "file,q,bpp,psnr_db,enc_ms,dec_ms,enc_kb,dec_kb" > "$csv"
-
-now_ns() {
-    date +%s%N
-}
 
 # set_commands param input compressed decoded: fills the arrays enc and dec
 set_commands() {
@@ -65,19 +63,15 @@ for f in $IMAGES; do
     for p in $PARAMS; do
         set_commands "$p" "$f" "$OUT/c.$suffix" "$OUT/d.$ext"
 
-        t0=$(now_ns)
-        /usr/bin/time -f "%M" -o "$OUT/enc.mem" "${enc[@]}" > /dev/null 2>&1
-        t1=$(now_ns)
-        /usr/bin/time -f "%M" -o "$OUT/dec.mem" "${dec[@]}" > /dev/null 2>&1
-        t2=$(now_ns)
+        measure "${enc[@]}"
+        enc_ms=$ms enc_kb=$kb
+        measure "${dec[@]}"
+        dec_ms=$ms dec_kb=$kb
 
         bytes=$(stat -c %s "$OUT/c.$suffix")
         bpp=$(awk -v b="$bytes" -v p="$pixels" 'BEGIN { printf "%.4f", b * 8 / p }')
         psnr=$(./img_psnr "$f" "$OUT/d.$ext" | awk '{ print $6 }')
-        enc_ms=$(( (t1 - t0) / 1000000 ))
-        dec_ms=$(( (t2 - t1) / 1000000 ))
-
-        echo "$name,$p,$bpp,$psnr,$enc_ms,$dec_ms,$(< "$OUT/enc.mem"),$(< "$OUT/dec.mem")" >> "$csv"
+        echo "$name,$p,$bpp,$psnr,$enc_ms,$dec_ms,$enc_kb,$dec_kb" >> "$csv"
     done
     echo "  $name" >&2
 done
