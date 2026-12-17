@@ -1,53 +1,52 @@
 \chapter{Manual - How to Run}
 
-This project was developed for Ubuntu/Debian-based systems.
-Before running any scripts, ensure that the following dependencies
-are installed:
+On Ubuntu/Debian, all commands are run from \texttt{lab-work-2}, unless stated otherwise.
 
-\begin{itemize}
-    \item Dependency
-\end{itemize}
+\lstset{language=bash, numbers=none, frame=single, framesep=1mm, aboveskip=4pt, belowskip=4pt}
 
-Most of the required dependencies can be installed using the following
-command:
+\section{Requirements and Build}
 
-\begin{verbatim}
-sudo apt update
+The three parts only need a C++ compiler (C++17 for Parts I and III, C++20 for Part II) and \texttt{make}:
+\begin{lstlisting}
+sudo apt install build-essential
+make -C Part1_Images      # img_hist, img_quant, img_cmp (in Part1_Images/bin/)
+make -C Codec_Lossless    # img_lossless_enc, img_lossless_dec
+make -C lossy             # img_lossy_enc, img_lossy_dec, img_psnr
+\end{lstlisting}
+The test images are in \texttt{datasets/}.
 
-\end{verbatim}
+\section{Part I: Image Tools}
 
-\section{Building the Project}
+The programs are run from \texttt{Part1\_Images} and take the \emph{name} of an image, not a path: PGM and PPM images are read from \texttt{../datasets/imgs-pgm8} and \texttt{imgs-ppm}, and RAW images (16 bits only) from \texttt{imgs-raw16}.
+\begin{lstlisting}
+cd Part1_Images
+./bin/img_hist lena.pgm 8                    # histogram with bins of width 8, entropies
+./bin/img_quant lena.pgm 4                   # uniform quantization to 4 bits
+./bin/img_cmp lena.pgm lena.pgm_quant_4.pgm  # maximum error and PSNR
+\end{lstlisting}
+\texttt{img\_hist} writes the histogram to \texttt{Histograms/} (SVG) and prints the entropy of the image and of its vertical and horizontal differences. \texttt{img\_quant} writes the quantized image to \texttt{Quants/}, from where \texttt{img\_cmp} reads its second argument.
 
-To build the exercises in Part 1, open a terminal in the project's
-root directory and run the following commands:
+\section{Part II: Lossless Codec}
 
-\begin{verbatim}
-cd lab-work-2/Part1_Images
-make
-\end{verbatim}
+Run from \texttt{Codec\_Lossless}. The decoder takes no options and restores the original file byte by byte, which \texttt{cmp} confirms:
+\begin{lstlisting}
+cd Codec_Lossless
+./img_lossless_enc ../datasets/imgs-pgm8/lena.pgm lena.iclc
+./img_lossless_dec lena.iclc lena.pgm
+cmp ../datasets/imgs-pgm8/lena.pgm lena.pgm   # no output: identical files
+\end{lstlisting}
+RAW images need \texttt{-rows R -cols C -bpp 8|16} and, for 16 bits, \texttt{-be} (default) or \texttt{-le}, before the file names. A compressed file that is not smaller than the original is not kept, and existing files are never overwritten: a suffix such as \texttt{ (1)} is added to the name.
 
-After the build completes successfully, the executables
-should be available in
+\section{Part III: Lossy Codec}
 
-\begin{verbatim}
-// Histograms
+Run from \texttt{lossy}:
+\begin{lstlisting}
+cd lossy
+./img_lossy_enc -q 50 ../datasets/imgs-ppm/lena.ppm lena.icly
+./img_lossy_dec lena.icly lena.ppm
+./img_psnr ../datasets/imgs-ppm/lena.ppm lena.ppm   # maximum error, MSE and PSNR
+\end{lstlisting}
+The quality \texttt{-q} goes from 1 (smallest file) to 100 (best quality), with 75 by default, and \texttt{-v} prints the size, the rate in bpp and the time. RAW images need the same options as in Part II, given to both \texttt{img\_lossy\_enc} and \texttt{img\_psnr}. The decoder takes no options, since the format, size, depth and byte order are stored in the compressed file. The encoder also accepts options that switch off one stage at a time (\texttt{-{}-no-color}, \texttt{-{}-no-centroid}, \texttt{-{}-no-deblock}, \texttt{-z r} for the deadzone rounding) and \texttt{-{}-stats}, which prints the bits spent on each type of symbol. They are only needed to reproduce the measurements of Chapter~4.
 
-
-// Quantization
-
-
-// Comparison
-\end{verbatim}
-
-
-\section{Using the Codecs}
-
-\subsection{Lossless Image Codec}
-
-
-
-
-\subsection{Lossy Image Codec}
-
-
-
+\texttt{make -C lossy test} encodes and decodes every image of \texttt{datasets/} at $q=1$, 50 and 100 and checks the results. All the measurements of Chapter~4 are reproduced by \texttt{REPEAT=1 scripts/run\_all.sh}, run from \texttt{lossy}, which writes the CSV files, tables and figures to \texttt{lossy/results}. The scripts also need Python with matplotlib, GNU \texttt{time} and the reference codecs, listed in \texttt{lossy/README.md} together with a description of each script.
+% ---- END ----
