@@ -1,203 +1,223 @@
-\chapter{Part III - Lossy Audio Codec}
-
-Lastly, for the third part, we implemented a \textbf{\textit{Lossy Image Codec}} which, unlike lossless, focuses on a higher compression rate by sacrificing a portion of the original information.
-
-\vspace{10pt}
-\section{State-of-the-Art Evaluation}
-
-Like how it was done for the lossless variant, before developing our lossy audio codec we began with an evaluation of other existing codecs. The results are displayed below, in Table \ref{tab:lossy-codecs}.
+\setlength{\abovecaptionskip}{4pt}\setlength{\belowcaptionskip}{2pt}
+\setlength{\abovedisplayskip}{4pt}\setlength{\belowdisplayskip}{4pt}
 
 
-\begin{table}[htbp]
-    \centering
-    \caption{Lossy image codec comparison (based on raw mathematical SNR, bitrate, and resource benchmarks)}
-    \label{tab:lossy-codecs}
+\chapter{Part III - Lossy Image Codec}
 
-    \renewcommand{\arraystretch}{1.3}
-    \setlength{\tabcolsep}{6pt}
+The goal was to develop a lossy codec for PGM, PPM and RAW images (8 and 16 bits) with the best possible rate-distortion (RD) performance. The encoder takes a quality parameter, an integer from 1 to 100, and every design decision is supported by a measurement. The main results showed that at equal PSNR, our codec needs 47\,\% fewer bits than JPEG and 19\,\% fewer than JPEG XL. Against JPEG 2000 it ties on our test images ($-0.1$\,\%) and is 4.0\,\% behind on a second, independent set.
 
-    \begin{tabularx}{\textwidth}{
-        @{}
-        >{\raggedright\arraybackslash}p{0.17\textwidth}
-        >{\raggedright\arraybackslash}X
-        >{\raggedright\arraybackslash}X
-        @{}
-    }
-        \toprule
-        \textbf{Codecs} & \textbf{Pros} & \textbf{Cons} \\
-        \midrule
+\section{Codec architecture}
 
-        \textbf{Codec 1}
-        &
-        \begin{itemize}[leftmargin=*, nosep]
-            \item Pro 1
-        \end{itemize}
-        &
-        \begin{itemize}[leftmargin=*, nosep]
-            \item Con 1
-        \end{itemize}
-        \\
+The codec is written in C++17, since execution time and memory are part of the assessment. It builds on lab work 1, reusing its byte I/O, DCT and quantizer design. Because images need a different approach, the DCT was extended to two dimensions, and the quantizer parameters were re-measured.
 
-        \addlinespace
-        \midrule
 
-        \textbf{Codec 2}
-        &
-        \begin{itemize}[leftmargin=*, nosep]
-            \item Pro 2
-        \end{itemize}
-        &
-        \begin{itemize}[leftmargin=*, nosep]
-            \item Con 2
-        \end{itemize}
-        \\
-        
-        \bottomrule
-    \end{tabularx}
-
-    \vspace{2mm}
-    \small
-    \noindent
-\end{table}
-
-\vspace{10pt}
-\section{Our Implementation}
-
-Similarly to the previous codec, this one was split into:
-
-\begin{itemize}
-    \item \textbf{file.cpp} description
-\end{itemize}
-
-A model of the first implementation of the pipeline is shown in Figure \ref{fig:lossy_diagram}
+Figure~\ref{fig:p3-pipeline} shows the resulting pipeline.
 
 \begin{figure}[H]
 \centering
-  \includegraphics[width=1.0\linewidth, height=14cm, keepaspectratio]{lossy_diagram.png}
-  \caption{Diagram of the Encoding/Decoding Pipeline of the lossy codec}
-  \label{fig:lossy_diagram}
+\includegraphics[width=0.93\linewidth]{figs/lossy-imag.drawio.png}
+\caption{Encoder and decoder. Only the quantizer (and the final rounding to integers) loses information.}
+\label{fig:p3-pipeline}
 \end{figure}
 
-\vspace{10pt}
-\section{Model Comparison}
+The encoder first reads the image. A PGM file (P5) has one channel of grey levels and a PPM file (P6) has three, R, G and B, interleaved pixel by pixel.A RAW file has no header, so its dimensions, depth and byte order are given on the command line, and it's treated as a single channel. Samples have 8 or 16 bits, depending on the maximum value $M$. These parameters are stored in the 33-byte header of the compressed file, so that the decoder can restore the original format, and $(M+1)/2$ is subtracted from every sample to centre the values around zero. 
+The image is then divided into $8\times8$ blocks, processed row by row; blocks that cross the border are completed by repeating the last row or column. In a PPM image, the three channels of each block are coded one after the other, in a single bitstream.
 
-Next came the model comparison stage, and in Table \ref{tab:lossy-codec-comparison} and Table \ref{tab:lossy_codec_comparison}, we can observe the results obtained from the 7 audio files provided (in the \texttt{\_\_\_\_\_\_\_\_\_} folder). Our codec ended up performing drastically better in terms of memory usage than its competitors, as well as doing better decoding time. However, and most importantly, it achieves a higher SNR per bitrate, which was what we were hoping for.
+For PPM images,a colour transform is applied before quantization, beacause in these R, G and B are strongly correlated, since a change in brightness affects all three, so coding them directly would spend bits three times on largely the same information. Each pixel is therefore converted to
+\[
+Y=\tfrac{R+G+B}{\sqrt3},\qquad
+C_1=\tfrac{R-B}{\sqrt2},\qquad
+C_2=\tfrac{R-2G+B}{\sqrt6},
+\]
+where $Y$ is a brightness component and $C_1$ and $C_2$ are colour differences, zero for a grey pixel. The transform acts on each pixel separately, without interpolation or subsampling. Its matrix is orthonormal, so it is a rotation of the colour space: its inverse is its transpose and it preserves the squared error, which makes the same quantization step optimal for the three channels. It does not compress by itself, but it concentrates the energy: on our PPM test images, $Y$ holds on average 81\,\% of it, so most coefficients of $C_1$ and $C_2$ become zero after quantization. PGM and RAW images skip this stage.
 
-\begin{table}[htbp]
-    \centering
-    \caption{Comprehensive performance, memory, and quality comparison}
-    \label{tab:lossy-codec-comparison}
+Within each block, neighbouring samples are also correlated, so each block is transformed by the orthonormal two-dimensional DCT, which applies the one-dimensional DCT of lab work 1 to the columns and then to the rows. In smooth regions, the energy concentrates in a few low-frequency coefficients: the DC coefficient, equal to eight times the block mean, and the first AC coefficients. A zigzag scan orders the 64 coefficients from low to high frequency, so that the zeros tend to appear together at the end.
 
-    \renewcommand{\arraystretch}{1.3}
-    \setlength{\tabcolsep}{4pt}
+Quantization is the only stage that discards information, and therefore where quality is traded for bits. The quality $q$ sets the step $\Delta=2^{(100-q)/12}\,(M+1)/256$, which halves every 12 points (about $+6$\,dB of PSNR) and gives 16-bit images the same PSNR as 8-bit ones. The same $\Delta$ is used for all channels and frequencies, since we minimise the squared error, whereas JPEG uses perceptual quantization matrices. The DC coefficient is rounded to the nearest index. Each AC coefficient is divided by $\Delta$ and rounded down after adding 0.3 instead of 0.5, which widens the interval mapped to zero (the \emph{deadzone}): the error grows slightly, but the number of bits falls more. As the AC coefficients are concentrated near zero, the decoder reconstructs each index not at the centre of its interval but at the measured mean of the values in it (the \emph{centroid}); the two offsets needed, for $|i|=1$ and $|i|\ge2$, are stored in the header.
 
-    \begin{tabularx}{\textwidth}{
-        @{}
-        >{\raggedright\arraybackslash}p{0.22\textwidth}
-        >{\centering\arraybackslash}X
-        >{\centering\arraybackslash}X
-        >{\centering\arraybackslash}X
-        >{\centering\arraybackslash}X
-        >{\centering\arraybackslash}X
-        >{\centering\arraybackslash}X
-        @{}
-    }
-    \toprule
-    \textbf{Codec / Config} & \textbf{Enc. Time (s)} & \textbf{Dec. Time (s)} & \textbf{Enc. Mem (MB)} & \textbf{Dec. Mem (MB)} & \textbf{SNR (dB) at 128k} & \textbf{BD-Rate} \\
-    \midrule
+The quantized indices are mostly zero, and the non-zero ones are mostly small. Entropy coding maps them to bits without loss, spending fewer bits on the more probable values. Our first versions used adaptive Rice codes, which spend at least one bit per symbol, even on an almost certain zero. This was the largest remaining waste (Section~\ref{sec:p3-evolution}) and led us to binary arithmetic coding, \textbf{in which a decision of probability $\boldsymbol{p}$ costs about $\boldsymbol{-\log_2 p}$ bits}, e.g.\ 0.07\,bits for $p=0.95$. Each block is sent as a sequence of binary decisions: the DC coefficient, as the residual of a prediction from the blocks to the left, above and above-left (the MED predictor of JPEG-LS); the position of the last non-zero AC coefficient; and, for each AC coefficient up to that position, whether it is zero and, if not, its sign and magnitude.
 
-        \textbf{Ours (placeholder values)} 
-        & 0.92 
-        & 0.041 
-        & 17.0 
-        & 14.1 
-        & 33.56 
-        & Baseline \\
+The probability of each decision is adaptive: it starts at $1/2$ and is updated after every coded bit, averaging a fast and a slow estimate, which follow local changes and remain precise where the statistics are stable, respectively. The probability used is selected by the \emph{context}, i.e.\ by information already coded: for the zero decision of an AC coefficient, its position and how many of the two previous coefficients are non-zero; for the DC, the activity of the neighbouring blocks; for the last position, how many neighbouring blocks have AC coefficients. The decoder repeats the same updates, so no probability tables are transmitted, but it must follow exactly the order and the contexts of the encoder. We therefore define the block syntax only once, in a routine shared by both sides (\texttt{codeBlock}).
 
-        \addlinespace
-        \midrule
+The decoder applies the inverse stages in reverse order (Figure~\ref{fig:p3-pipeline}), with the parameters read from the header. As every stage except quantization is invertible and both transforms are orthonormal, the squared error of the decoded image equals that of the quantized coefficients, apart from the final rounding to integers.
 
-        \textbf{Codec 3} 
-        & 0.35 
-        & 0.061 
-        & 51.9 
-        & 52.1 
-        & 19.58 
-        & +148 \% \\
+Since the blocks are quantized independently, their borders become visible at low rates. The decoder therefore applies a deblocking filter, as in H.264, which smooths a border only if the jump across it is small and both sides are flat, since a large jump is probably a real edge. It is a post-processing step: it does not invert any encoder stage, and it costs no bits. Its thresholds are proportional to $\Delta$, so it acts mostly at low quality; the encoder can disable it through a flag in the header (\texttt{--no-deblock}).
 
-    \bottomrule
-    \end{tabularx}
-    \vspace{2mm}
-    \small
+\section{Test Conditions}
+
+All results presented were obtained on an Intel Core i7-1165G7 with 16\,GB of RAM, Ubuntu 24.04, g++ 13.3. Every codec ran on one thread, once per image and quality. Times cover the whole program, including start-up and file access.
+
+The codec was developed and tuned on the dataset provided by the professors, which contains 7 PGM and 12 PPM images, all with 8 bits per sample. This dataset also contains 23 Kodak photographs ($768\times512$, colour), stored in a subfolder of the PPM images. By oversight, these were not noticed during the development of the codec, so none of its parameters was tuned on them. We therefore used them as an independent validation set, to check whether the results obtained on the test images generalise to other images.
+
+Rate is measured in bits per pixel (bpp). The compression ratio is the quotient between the original and the compressed rates. Quality is measured by the PSNR over all channels.
+
+In a lossy codec, a compression ratio is only meaningful at a given quality, so codecs are compared through their RD curves and through the BD-rate, the average difference in bits between two curves at equal PSNR (negative means fewer bits).
+
+\section{Evolution}
+\label{sec:p3-evolution}
+
+The codec was built in five versions, each one correcting the largest problem measured in the previous one. Version v5 is the final codec, to which the architecture described above and all the results in Section~\ref{sec:p3-results} refer. Each RD curve was obtained at 12 quality settings per image, and the BD-rates were computed between 25 and 50\,dB and averaged over the images. Table~\ref{tab:p3-versions} summarises the versions.
+
+
+\begin{table}[H]
+\centering
+\caption{Versions of the codec on the test set. BD-rate in \%, mean time per image.}
+\label{tab:p3-versions}
+\small
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+& & \textbf{vs previous} & \multicolumn{3}{c}{\textbf{vs v1}} & \multicolumn{2}{c}{\textbf{Time (ms)}} \\
+\cmidrule(lr){4-6}\cmidrule(l){7-8}
+\textbf{Version} & \textbf{Change} & \textbf{All} & \textbf{All} & \textbf{PPM} & \textbf{PGM} & \textbf{Enc.} & \textbf{Dec.} \\
+\midrule
+v1 & DCT, uniform quantizer, adaptive Rice & -- & -- & -- & -- & 15.9 & 17.8 \\
+v2 & + orthonormal colour transform & $-11.1$ & $-11.1$ & $-17.8$ & $+0.5$ & 17.5 & 18.1 \\
+v3 & + deadzone and centroid & $-6.6$ & $-17.0$ & $-23.1$ & $-6.4$ & 16.5 & 19.1 \\
+v4 & + arithmetic coding, contexts, MED & $\mathbf{-21.7}$ & $-35.2$ & $-38.7$ & $-29.3$ & 22.7 & 23.0 \\
+\textbf{v5 (final)} & + deblocking filter & $-3.3$ & $\mathbf{-37.3}$ & $\mathbf{-40.5}$ & $\mathbf{-31.7}$ & 22.7 & 24.6 \\
+\bottomrule
+\end{tabular}
 \end{table}
 
+The colour transform (v2) acts only on PPM images, so its small effect on PGM ($+0.5$\,\%) is measurement noise, whereas the deadzone and the centroid (v3) helped both types of image.
 
-\begin{table}[htbp]
-    \centering
-    \caption{Comparison of target vs. actual bitrates and compression ratios across image codecs}
-    \label{tab:lossy_codec_comparison}
-    \small
-    \begin{tabular}{rrrrrrrrr}
-        \toprule
-        \textbf{Target} &
-        \multicolumn{2}{c}{\textbf{Ours (v2)}} &
-        \multicolumn{2}{c}{\textbf{MP3 (LAME)}} &
-        \multicolumn{2}{c}{\textbf{AAC (FFmpeg)}} &
-        \multicolumn{2}{c}{\textbf{Opus}} \\
-        \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
-        \textbf{(kbps)} &
-        \textbf{kbps} & \textbf{Ratio} &
-        \textbf{kbps} & \textbf{Ratio} &
-        \textbf{kbps} & \textbf{Ratio} &
-        \textbf{kbps} & \textbf{Ratio} \\
-        \midrule
-        32 & 32,0 & 44,10 & 32,2 & 43,87 & 33,1 & 42,64 & 33,6 & 42,54 \\
-        48 & 48,0 & 29,40 & 48,2 & 29,28 & 49,6 & 28,50 & 50,4 & 28,33 \\
-        64 & 64,0 & 22,05 & 64,2 & 21,97 & 65,5 & 21,58 & 67,3 & 21,21 \\
-        96 & 96,0 & 14,70 & 96,3 & 14,65 & 97,3 & 14,53 & 100,6 & 14,19 \\
-        128 & 128,0 & 11,03 & 128,4 & 10,99 & 129,8 & 10,89 & 134,4 & 10,62 \\
-        160 & 160,0 & 8,82 & 160,6 & 8,79 & 161.5 & 8,75 & 167,5 & 8,51 \\
-        192 & 192,0 & 7,35 & 192,7 & 7,32 & 194,1 & 7,28 & 199,7 & 7,13 \\
-        256 & 256,0 & 5,51 & 256,9 & 5,49 & 257,2 & 5,50 & 264,4 & 5,38 \\
-        320 & 320,0 & 4,41 & 321,1 & 4,39 & 314,9 & 4,50 & 325,8 & 4,36 \\
-        \bottomrule
-    \end{tabular}
+\begin{minipage}[t]{0.56\linewidth}
+\setlength{\parskip}{3pt}
+After v3, the codec still needed 32\,\% more bits than JPEG 2000, so we measured where the bits went. At $q=50$, one third of the bits only signalled a zero, at 1.36 bits each, because a Rice code cannot spend less than one bit per symbol. An ideal order-0 entropy coder would have saved 14 to 27\,\% at every quality. In addition, the squared error at the block borders was 31\,\% higher than inside the blocks at $q=10$, although almost equal at high quality. We therefore first replaced the entropy coder (v4) and then added the deblocking filter (v5).
+
+In the final codec, a zero now costs 0.52 bits at $q=50$ (Figure~\ref{fig:p3-bits}), and the excess error at the borders falls from 31\,\% to 3\,\% at $q=10$. Most of the gain in bits comes from replacing the Rice codes by adaptive binary models, since removing the contexts and the MED prediction costs only 3.7\,\%.
+
+\end{minipage}\hfill
+\begin{minipage}[t]{0.41\linewidth}
+\vspace{-4pt}\centering
+\includegraphics[width=\linewidth]{bitbudget.pdf}
+\makeatletter\def\@captype{figure}\makeatother
+\caption{Bits per type of symbol, v3 and final codec (v5).}
+\label{fig:p3-bits}
+\end{minipage}
+
+To confirm that every stage contributes, we switched them off one at a time in the final codec. Each removal increases the rate: by 18.7\,\% for the colour transform (29.6\,\% on PPM), 3.3\,\% for the deadzone and 2.2\,\% for the centroid. These gains involve a trade-off between compression and speed: arithmetic coding made encoding 38\,\% and decoding 20\,\% slower, which we accepted because RD performance was the main goal. Deblocking adds 7\,\% to the decoding time, and its gain, 3.3\,\% on average, reaches 9.4\,\% between 25 and 32\,dB, where the blocks are visible (Figure~\ref{fig:p3-deblock}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.56\linewidth]{deblock-barbara-pgm.pdf}
+\caption{Original, without and with deblocking, for the same bits (\texttt{barbara.pgm}, $q=10$). The crop is where the filter helps most; the PSNR is that of the whole image.}
+\label{fig:p3-deblock}
+\end{figure}
+
+\textbf{Rejected alternatives.}
+
+Each alternative was measured against the final codec without the deblocking filter, so that only the alternative changes (BD-rates on the test set, where positive means more bits and so that means that positive is worse):
+\begin{itemize}[itemsep=0pt, parsep=0pt, topsep=2pt]
+\item YCbCr instead of our colour transform: $+6.3$\,\% on PPM; a chroma step 1.5 or 2 times larger: $+3.0$\,\% and $+8.4$\,\%. Reducing the colour information always increased the error more than it saved bits, as expected for an orthonormal transform.
+\item $4\times4$ blocks: $+16.6$\,\%; $16\times16$ blocks: $+4.6$\,\% on the test set and no change on Kodak, although they help at low rates (Section~\ref{sec:p3-limits}).
+\item Deadzone rounding $r$ from 0.2 to 0.5: the optimum is flat between 0.25 and 0.30.
+\item Additional contexts from the neighbouring blocks: $-0.4$\,\%, too small a gain for three times more models.
+\end{itemize}
+
+
+\section{Results}
+\label{sec:p3-results}
+
+\subsection{Rate-Distortion Performance}
+
+Table~\ref{tab:p3-rates} shows that the quality parameter controls the error rather than the rate. At each $q$, the mean PSNR of the three sets differs by less than 2\,dB, since $q$ fixes the quantization step and therefore, approximately, the error. The rate, in contrast, depends on the content: at $q=50$, the compression ratio of the PPM images ranges from 5:1 for \texttt{baboon.ppm}, with fine texture everywhere, to 20:1 for \texttt{monarch.ppm}, with large smooth areas. A user can thus predict the quality of the result, but not its size; reaching a target size would require a rate control loop, i.e.\ several encodings with different steps, which we did not implement.
+
+High qualities are also expensive. From $q=50$ to $q=90$ the PSNR rises by about 16\,dB, but the rate is multiplied by 4 to 6. At $q=90$ the root mean squared error is only about 0.5 to 0.6 grey levels, so most of the bits describe details at the level of the noise, and the compression ratio falls to 2--3:1.
+
+These values should, however, be compared with care. The three sets contain different images, so their differences, such as the higher ratios on Kodak, reflect their content rather than their format; codecs must therefore be compared on the same images, as in the next subsection. The ratios also depend on how they are averaged: the mean of the ratios of the individual PPM images at $q=50$ is 13.1:1 instead of 11.0:1, because it gives more weight to the most compressible images. We use the ratio of the mean rates, which corresponds to the total size of each set.
+
+\begin{table}[H]
+\centering
+\caption{Mean rate, PSNR and compression ratio of the final codec.}
+\label{tab:p3-rates}
+\small
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{PGM (test)}} & \multicolumn{3}{c}{\textbf{PPM (test)}} & \multicolumn{3}{c}{\textbf{Kodak (validation)}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-10}
+$q$ & \textbf{bpp} & \textbf{dB} & \textbf{Ratio} & \textbf{bpp} & \textbf{dB} & \textbf{Ratio} & \textbf{bpp} & \textbf{dB} & \textbf{Ratio} \\
+\midrule
+10 & 0.049 & 25.4 & 162:1 & 0.180 & 25.2 & 133:1 & 0.121 & 25.9 & 198:1 \\
+50 & 0.671 & 37.3 & 11.9:1 & 2.189 & 35.7 & 11.0:1 & 1.563 & 36.7 & 15.4:1 \\
+90 & 2.645 & 54.0 & 3.0:1 & 11.048 & 52.2 & 2.2:1 & 9.496 & 52.1 & 2.5:1 \\
+\bottomrule
+\end{tabular}
 \end{table}
 
-\vspace{40pt}
-\section{Final Adjustments}
+\subsection{Comparison with State-of-the-Art Codecs}
+We compared our codec with three reference codecs. \textbf{JPEG} (libjpeg-turbo 2.1.5, with optimized Huffman tables) was tested in two configurations: with its default chroma subsampling (4:2:0), which stores the colour channels at half resolution in both directions, and without subsampling (4:4:4). Our codec never subsamples. \textbf{JPEG 2000} was OpenJPEG 2.5.0, and \textbf{JPEG XL} was libjxl 0.7.0.
 
-Like with the lossless encoder, we were already expecting that block encoding would end up being implemented, to improve our compression results, as well as splitting both channels (in the case of stereo) into MID and SIDE channels. So for the final version of the lossy codec, besides those changes, we have also identified and implemented other possible improvements:
+Figure~\ref{fig:p3-family} shows, for each set, the mean RD curve of each codec: for each quality setting, the mean rate and the mean PSNR over the images of the set. These curves only show the general trend, since images with high rates weigh more in the mean. The BD-rates of Table~\ref{tab:p3-family} are therefore computed image by image and then averaged, so that every image has the same weight.
 
-\begin{enumerate}
-    \item \textbf{Change (if necessary):} change description
-\end{enumerate}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.325\linewidth]{family-ppm.pdf}\hfill
+\includegraphics[width=0.325\linewidth]{family-pgm.pdf}\hfill
+\includegraphics[width=0.325\linewidth]{family-kodak.pdf}
+\caption{Mean RD curves: test set (PPM and PGM) and validation set (Kodak).}
+\label{fig:p3-family}
+\end{figure}
 
-After implementing those changes, we observed a noticeable improvement, as seen in Table \ref{tab:incremental_improvement}, specially from the context-adaptive Rice parameter k. Each row of the table is cumulative, and after all the changes done we obtained a BD-rate improvement of about -32.7\% and BD-SNR improvement of +8.056dB.
-
-
-\begin{table}[htbp]
-    \centering
-    \caption{Incremental performance improvements (BD-rate and BD-SNR)}
-    \label{tab:incremental_improvement}
-    \small
-    \begin{tabular}{lrr}
-        \toprule
-        \textbf{Improvement (Cumulative)} &
-        \textbf{BD-rate (bits at equal SNR, \%)} &
-        \textbf{BD-SNR (SNR at equal bitrate, dB)} \\
-        \midrule
-        v1 + context-adaptive Rice parameter 
-        & -30.44 
-        & +7.396 \\
-        
-        + adaptive Mid/Side 
-        & -1.98 
-        & +0.493 \\
-        
-        + deadzone and centroid 
-        & -1.27 
-        & +0.248 \\
-        \bottomrule
-    \end{tabular}
+\begin{table}[H]
+\centering
+\caption{Left: BD-rate of our codec against each reference codec, in \%. A negative value means that, at equal PSNR, our codec needs fewer bits than that reference. Right: mean time and peak memory per image on the test set.}
+\label{tab:p3-family}
+\small
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{4}{c}{\textbf{Our BD-rate against this codec (\%)}} & \multicolumn{2}{c}{\textbf{Time (ms)}} & \multicolumn{2}{c}{\textbf{Mem.\ (MB)}} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-7}\cmidrule(l){8-9}
+\textbf{Codec} & \textbf{All} & \textbf{PPM} & \textbf{PGM} & \textbf{Kodak} & \textbf{Enc.} & \textbf{Dec.} & \textbf{Enc.} & \textbf{Dec.} \\
+\midrule
+\textbf{Ours (v5)} & -- & -- & -- & -- & 22.7 & 24.6 & 6.0 & 6.0 \\
+JPEG 4:2:0 & $-46.6$ & $-53.8$ & $-34.3$ & $-41.2$ & 4.8 & 3.5 & 3.2 & 2.1 \\
+JPEG 4:4:4 & $-35.2$ & $-35.7$ & $-34.3$ & $-37.3$ & 5.8 & 4.0 & 3.8 & 2.1 \\
+JPEG 2000 & $-0.1$ & $+2.5$ & $-4.6$ & $+4.0$ & 79.3 & 21.0 & 10.9 & 8.7 \\
+JPEG XL & $-18.8$ & $-26.5$ & $-5.7$ & $-16.7$ & 114.5 & 23.1 & 39.2 & 17.4 \\
+\bottomrule
+\end{tabular}
 \end{table}
+
+Against JPEG, which uses the same $8\times8$ DCT, our gain comes from all the other stages. With 4:2:0 subsampling, the PSNR of JPEG on PPM stops near 35\,dB, because the discarded colour information cannot be recovered; 4:4:4 is therefore the fairer comparison, and our codec still needs 35\,\% fewer bits. On PGM images there is no colour, so both configurations give the same result. JPEG XL is tuned for a perceptual metric rather than for the MSE, so our advantage over it holds for PSNR only and says nothing about visual quality. JPEG 2000 also minimises the MSE and is the strongest reference: we tie on the test set and need 4.0\,\% more bits on Kodak, a difference explained in Section~\ref{sec:p3-limits}. Apart from JPEG 2000, the results on Kodak have the same sign as on the test set for every reference, which indicates that the codec is not tuned to the images used to develop it.
+
+\vspace{5pt}
+\textbf{Cost.} 
+
+In terms of cost, our codec encodes 3.5 times faster than JPEG 2000 and 5 times faster than JPEG XL, with about half the memory of the former and less than a sixth of that of the latter. JPEG is 4 to 7 times faster, but our codec needs 35 to 47\,\% fewer bits for the same PSNR.
+
+\subsection{Limitations}
+\label{sec:p3-limits}
+
+\textbf{Low rates against JPEG 2000.} The BD-rates of Table~\ref{tab:p3-family} are averages between 25 and 50\,dB. Computing them separately over three PSNR ranges (Table~\ref{tab:p3-ranges}) shows that our tie with JPEG 2000 hides a clear dependence on quality: we need fewer bits at high quality, but more at low quality, and the difference is larger on Kodak.
+
+\begin{table}[H]
+\centering
+\caption{BD-rate of our codec against JPEG 2000 in each PSNR range, in \% (positive: our codec needs more bits).}
+\label{tab:p3-ranges}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Set} & \textbf{25--32\,dB (low quality)} & \textbf{32--40\,dB} & \textbf{40--50\,dB (high quality)} \\
+\midrule
+Test (19 images) & $+8.2$ & $+0.9$ & $-5.0$ \\
+Kodak (23 images) & $+13.1$ & $+5.4$ & $-0.3$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{minipage}[t]{0.55\linewidth}
+\setlength{\parskip}{3pt}
+At low rates most blocks are nearly flat, and describing each $8\times8$ block separately is expensive: at $q=10$, the DC and the last position take two thirds of our bits. The wavelet transform of JPEG 2000 has no blocks and represents large smooth areas with few coefficients. If this explanation is right, the images where we lose most should be those where larger blocks would help most. We tested it by encoding every image also with $16\times16$ blocks.
+
+Figure~\ref{fig:p3-why} has one point per image, both values measured at 25--32\,dB. The horizontal axis is the BD-rate of $16\times16$ against $8\times8$ blocks: to the left of zero, larger blocks would save bits on that image. The vertical axis is our BD-rate against JPEG 2000: above zero, we need more bits than JPEG 2000. The points fall from the top left to the bottom right: \textbf{the images where we lose most are those where larger blocks would help most}. The Spearman rank correlation, which is $-1$ when two orderings are exactly opposite, is $-0.90$ on the test set and $-0.83$ on Kodak.
+\end{minipage}\hfill
+\begin{minipage}[t]{0.42\linewidth}
+\vspace{-4pt}\centering
+\includegraphics[width=\linewidth]{block-size.pdf}
+\makeatletter\def\@captype{figure}\makeatother
+\caption{Per image, at 25--32\,dB: effect of $16\times16$ blocks (horizontal) and our loss against JPEG 2000 (vertical).}
+\label{fig:p3-why}
+\end{minipage}
+
+This points to the fixed block size as the main cause, although only a codec with adaptive block sizes could prove it. It also explains why our result is worse on Kodak: in this range, $16\times16$ blocks would save 8.1\,\% there, but only 3.5\,\% on the test set. A fixed $16\times16$ block is not the solution, since it costs 4.6\,\% overall on the test set: the block size must adapt to the content.
