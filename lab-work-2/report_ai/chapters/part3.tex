@@ -1,2 +1,75 @@
 \chapter{Part III}
 
+Part III was developed with Claude Code (Anthropic). 
+
+We kept the rules of lab work 1 (the decisions are ours; small steps, each tested before the next) and added two stricter ones. First, the AI never wrote in the repository: it proposed code in the chat, and we read, copied and adapted it, compiled and tested it, and made every commit ourselves; the AI only ran experiments on temporary copies of the codec. Second, every piece of code had to come with an explanation of what it does and why that solution was proposed, so that no line entered the codec without being understood.
+
+\section*{What it was used for}
+
+\begin{itemize}[itemsep=0pt, topsep=2pt]
+\item \textbf{Theoretical concepts:} explanations of the concepts behind each stage, on demand: the difference between our colour transform and YCbCr, how arithmetic coding and its contexts work, the BD-rate and rank correlation.
+\item \textbf{Planning and code:} five versions of the codec, each ending in a measurement that decided the next step; the DCT, colour transform, quantizer, arithmetic coder and deblocking filter, and the measurement scripts.
+\item \textbf{Writing:} help correct some errors on the README, the manual, and a first draft and review of the text of Report~1.
+\end{itemize}
+
+\section*{Deciding which optimisations were worth it}
+
+After v4 (arithmetic coding) we asked the AI to run our diagnosis script (\texttt{diagnose.sh}) to check whether any further optimisation was worth the effort. It showed that the entropy coder was already 1.7 to 6.9\,\% below the order-0 entropy, so little was left there, but that the error at the block borders was 31\,\% higher than inside the blocks at low quality. We then asked for a measured comparison of the three candidates, before implementing any of them in the repository:
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+\textbf{Candidate} & \textbf{BD-rate, all} & \textbf{25--32\,dB} & \textbf{Decision} \\
+\midrule
+More contexts in the entropy coder & $-0.4$\,\% & -- & Rejected: three times more models for 0.4\,\% \\
+$16\times16$ blocks & $+4.6$\,\% & $-3.5$\,\% & Rejected: better only at low rates \\
+Deblocking filter in the decoder & $-3.3$\,\% & $-9.4$\,\% & Adopted (v5): no bits, 7\,\% more decoding time \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We questioned the deblocking filter, since its average gain is small, and kept it because the gain is concentrated at low rates, where the blocks are visible.
+
+Later, we realised that we had forgotten to test the 23 Kodak photographs of the dataset. We asked for a script that rebuilds the earlier versions from the git history and measures them again (\texttt{versions.sh}), and for the scripts that validate every result on Kodak, measure the rejected alternatives and the effect of the block size, and record the test conditions (\texttt{kodak.sh}, \texttt{alternatives.sh}, \texttt{block\_size.py}, \texttt{conditions.sh}, \texttt{run\_all.sh}). Every result of Part III in Report~1 can now be regenerated with one command.
+
+\section*{What the AI proposed that was wrong}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}p{0.14\textwidth}p{0.22\textwidth}p{0.25\textwidth}X@{}}
+\toprule
+\textbf{Problem} & \textbf{What the AI Proposed} & \textbf{How It Was Verified} & \textbf{Result} \\
+\midrule
+Decoding speed & ``Our decoder is faster than JPEG 2000 and JPEG XL'' & Compared with the measured times & Wrong: 17\,\% slower than JPEG 2000. Corrected and reported as a limitation \\
+\midrule
+Loss to JPEG 2000 at low rates & Flat regions are expensive for our codec & Correlation, per image, between the share of flat blocks and the loss: $-0.02$ & Rejected. A second hypothesis (fixed block size), tested with $16\times16$ blocks, gave $-0.90$; reported as likely, not proven \\
+\midrule
+Adaptation speed of the probability models & Chosen by the total size of the compressed files & Measured again with the BD-rate, which weighs every quality equally & The total size favours high qualities; other speeds were 0.5--0.8\,\% better. Documented as an improvement \\
+\midrule
+Robustness & Header validation and detection of truncated files, without a checksum & The AI's own test with 300 randomly corrupted files & 44 decoded to a wrong image without an error. Reported as a limitation \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section*{Proposals we did not accept}
+
+\begin{itemize}[itemsep=0pt, topsep=2pt]
+\item \textbf{Coarser quantization of the colour channels} (as JPEG does): we asked for it to be measured first, and it cost 3.0 to 8.4\,\% more bits, as expected for an orthonormal transform; not implemented.
+\item \textbf{A README modelled on that of lab work 1}, mixing user options with experiment options: we asked for a shorter one, which separates the options needed to compress images from those that only exist to measure the codec.
+\item \textbf{Three runs of every measurement:} we used one run on an idle machine, which keeps the full set of measurements under 20 minutes; only the times are affected.
+\end{itemize}
+
+\section*{How we verified the results}
+
+The PSNR of our \texttt{img\_psnr} matches that of ImageMagick (35.70\,dB for \texttt{lena.ppm} at $q=50$). \texttt{make test} encodes and decodes 30 files of every format at three qualities. v4 and v5 produce identical compressed files (\texttt{cmp}), which confirms that deblocking only acts in the decoder. A second run of all the scripts gave the same rates and PSNR. On the Kodak images every design decision held, but the tie with JPEG 2000 became a loss of 4.0\,\%, which Report~1 states.
+
+\section*{Critical evaluation}
+
+\textbf{What worked well.} The most useful contribution was a method rather than code: \emph{measure where the bits are spent before optimising}. It led to the largest gain of the project ($-21.7$\,\%, arithmetic coding), and to rejecting two of the three later candidates before they were implemented. The explanations of each concept and of each piece of code were essential to understand, and defend, every decision.
+
+\textbf{What did not work so well.} As in lab work 1, it made confident claims before measuring (decoding speed, flat regions), caught only because we required a measurement for every number. Its drafts were long and sometimes overstated the results. And it only knows what it is shown: it did not notice the Kodak images, and it chose a metric (total file size) without asking whether it measured what we wanted.
+
+\textbf{What we learned.} Besides the techniques (block transform coding, context-based arithmetic coding, rate-distortion evaluation), we learned to treat the AI's output as something to verify: requiring an explanation and a measurement for every proposal, and testing on images not used for tuning, is what revealed both its errors and the real limits of the codec.
