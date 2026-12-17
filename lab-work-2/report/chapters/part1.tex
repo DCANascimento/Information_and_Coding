@@ -2,48 +2,52 @@
 \let\clearpage\relax
 \chapter{Part I}
 
-
+Given the experience acquired from the first lab work, we decided to implement this part in C++. It covers handling RAW, PGM and PPM image files, displaying histograms of pixel values, calculating entropies, changing pixel values through quantization, and comparing images.
 
 \begin{itemize}
-    \item \texttt{img\char`_hist:} 
+    \item \texttt{img\char`_hist:} Given a file and a bin width, the program creates a histogram and calculates entropy. It also accepts an optional number of lower bits to restrict the histogram and entropy calculations to that bit range.
 
-    \item \texttt{img\char`_quant:} 
+    \item \texttt{img\char`_quant:} Given a file and a target bit depth, through quantization the program reduces the number of bits needed to represent samples
 
-    \item \texttt{img\char`_cmp:} 
-    \item 
+    \item \texttt{img\char`_cmp:} Given a two files, the program compares the original to the quantized version.
 \end{itemize}
 
-
+The image types were split into two categories to reuse structures and functions: 8-bit images and 16-bit images. RAW and PGM images can contain 8-bit or 16-bit samples, while PPM images contain 8-bit RGB channels.
 
 \vspace{10pt}
 \section{Reading/Writing an Image File}
 
-
+The reading and writing of the samples from each file is done using C++'s <fstream> library, which allow the reading of these binary files. Each image file format had a different method for reading and writing:
 
 
 \begin{enumerate}
 
-    \item \textbf{RAW:} In a RAW image file, 
+    \item \textbf{RAW:} In a RAW image file, all pixel values are listed flat, with no header. For 16-bit images, each sample is stored in a \texttt{uint16\_t} array; for 8-bit images, a \texttt{uint8\_t} array is used. Since the file contains no dimensions, the width and height are extracted from the filename. Rewriting a quantized image only requires writing the samples in sequence.
 
-    \item \textbf{PGM:} Identically to RAW, 
+    \item \textbf{PGM:} PGM images are binary P5 files and start with a header containing the width, height and maximum sample value. The implementation supports 8-bit PGM files (normally with a maximum of 255) and 16-bit PGM files (normally with a maximum of 65535). Sixteen-bit PGM samples are read and written in big-endian order.
     
-    \item \textbf{PPM:} This type is exactly the same as PGM, 
+    \item \textbf{PPM:} PPM images use the P6 binary format and store three 8-bit samples per pixel: red, green and blue. Histograms and entropy calculations are therefore performed independently for the RGB channels.
 
 \end{enumerate}
 
 \vspace{10pt}
 \section{Plotting Histograms}
 
-
+This program takes the name of a file and a bin width as parameters. It can also receive an optional number of lower bits. If no bit range is supplied, the complete sample is used; otherwise, all samples are masked to retain only the requested lower bits. The program detects each image format and distributes the samples by bins. PPM produces one histogram for each RGB channel. The program calculates first-order entropy for the samples and also calculates entropy for absolute differences between vertically and horizontally neighbouring samples. For PPM, these values are calculated independently for each channel.
 
 \vspace{10pt}
 \section{Image Quantization}
 
-
+To reduce the bits per sample, the program performs uniform scalar quantization. It takes an image file and a target bit depth, calculates the quantization step, and rounds each sample to the nearest representable level. For example, an 8-bit value of 201 with a target depth of 5 rounds to 200, using 32 levels over the $0$--$255$ range.
+The quantized image is rewritten in its original format. The storage data type is not reduced, since 8-bit samples remain \texttt{uint8\_t} and 16-bit samples remain \texttt{uint16\_t}. Therefore, this process reduces sample precision but not the file size.
 
 \vspace{10pt}
 \section{Comparing Images}
 
-
+To compare a quantized image with its original, the program receives both filenames and extracts their sample arrays. It verifies that the images have the same number of samples, records the maximum absolute per-sample/channel error, and calculates the mean squared error (MSE) over all samples. For an image with peak sample value $V_{\max}$, the PSNR is
+\[
+\mathrm{PSNR}=10\log_{10}\left(\frac{V_{\max}^{2}}{\mathrm{MSE}}\right).
+\]
+The implementation uses $V_{\max}=255$ for 8-bit images and $V_{\max}=65535$ for 16-bit images.
 
 \endgroup

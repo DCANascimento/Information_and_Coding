@@ -12,21 +12,19 @@ int compare_uint8(std::vector<uint8_t> original_pixels, std::vector<uint8_t> qua
 
     size_t total_pixels = original_pixels.size();
 
-    uint8_t max_error = 0;
-    uint8_t error;
+    uint32_t max_error = 0;
+    uint64_t squared_error_sum = 0;
 
     for (size_t i = 0; i < total_pixels; i++) {
-
-        error = abs(original_pixels[i] - quantized_pixels[i]);
-        error = error * error;
-
-        if (error > max_error) {
-            max_error = error;
+        int32_t error = std::abs(static_cast<int32_t>(original_pixels[i]) - static_cast<int32_t>(quantized_pixels[i]));
+        if (static_cast<uint32_t>(error) > max_error) {
+            max_error = static_cast<uint32_t>(error);
         }
-
+        squared_error_sum += static_cast<uint64_t>(error) * error;
     }
 
-    double psnr = 10.0 * log10(255.0 * 255.0 / max_error);
+    double mse = static_cast<double>(squared_error_sum) / total_pixels;
+    double psnr = 10.0 * log10(255.0 * 255.0 / mse);
 
     std::cout << "Maximum Absolute Error: " << max_error << "\n";
     std::cout << "Peak-Signal-To-Noise Ratio: " << psnr << "\n";
@@ -43,21 +41,19 @@ int compare_uint16(std::vector<uint16_t> original_pixels, std::vector<uint16_t> 
 
     size_t total_pixels = original_pixels.size();
 
-    uint16_t max_error = 0;
-    uint16_t error;
+    uint32_t max_error = 0;
+    uint64_t squared_error_sum = 0;
 
     for (size_t i = 0; i < total_pixels; i++) {
-
-        error = abs(original_pixels[i] - quantized_pixels[i]);
-        error = error * error;
-
-        if (error > max_error) {
-            max_error = error;
+        int32_t error = std::abs(static_cast<int32_t>(original_pixels[i]) - static_cast<int32_t>(quantized_pixels[i]));
+        if (static_cast<uint32_t>(error) > max_error) {
+            max_error = static_cast<uint32_t>(error);
         }
-
+        squared_error_sum += static_cast<uint64_t>(error) * error;
     }
 
-    double psnr = 10.0 * log10(65535.0 * 65535.0 / max_error);
+    double mse = static_cast<double>(squared_error_sum) / total_pixels;
+    double psnr = 10.0 * log10(65535.0 * 65535.0 / mse);
 
     std::cout << "Maximum Absolute Error: " << max_error << "\n";
     std::cout << "Peak-Signal-To-Noise Ratio: " << psnr << "\n";
